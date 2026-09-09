@@ -1,0 +1,37 @@
+name: dwie_cams_app
+description: Android participant app for the DWIE Phase 1 mobile sensing study.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  archive: ^4.0.7
+  carp_apps_package: ^2.0.0
+  carp_connectivity_package: ^2.0.0
+  carp_core: ^2.1.2
+  carp_mobile_sensing: ^2.3.1
+  cryptography: ^2.7.0
+  flutter:
+    sdk: flutter
+  flutter_local_notifications: ^21.0.0
+  flutter_secure_storage: ^11.0.0
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  permission_handler: ^12.0.3
+  share_plus: ^13.0.0
+  sqflite: ^2.4.2
+  timezone: ^0.11.0
+  uuid: ^4.5.1
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  sqflite_common_ffi: ^2.3.6
+
+flutter:
+  uses-material-design: true

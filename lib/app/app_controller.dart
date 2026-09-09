@@ -1,0 +1,295 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../notifications/ema_notification_service.dart';
+import '../sensing/sensing_service.dart';
+import '../storage/study_repository.dart';
+import '../study/study_engine.dart';
+import '../study/study_models.dart';
+import '../study/study_schedule.dart';
+
+final class AppController extends ChangeNotifier {
+  AppController({
+    required StudyRepository repository,
+    required SensingService sensingService,
+    required TimestampProvider now,
+    required IdProvider newId,
+    required this.appVersion,
+    EmaNotificationService? notificationService,
+  }) : _repository = repository,
+       _sensingService = sensingService,
+       _now = now,
+       _newId = newId,
+       _notificationService = notificationService;
+
+  final StudyRepository _repository;
+  final SensingService _sensingService;
+  final TimestampProvider _now;
+  final IdProvider _newId;
+  final EmaNotificationService? _notificationService;
+  final String appVersion;
+  StreamSubscription<CollectionHealth>? _healthSubscription;
+
+  bool isInitialized = false;
+  bool isBusy = false;
+  String? errorMessage;
+  String? lastArchivePath;
+  Enrollment? enrollment;
+  StudyProtocolConfig protocol = const StudyProtocolConfig.phase1();
+  StudyEngine? engine;
+  bool setupComplete = false;
+  Map<PermissionKind, PermissionState> permissions =
+      <PermissionKind, PermissionState>{};
+  CollectionHealth collectionHealth = const CollectionHealth(
+    state: CollectionHealthState.notStarted,
+  );
+
+  DateTime get today => _now().localCalendarDate;
+
+  SourceTimestamp get currentTimestamp => _now();
+
+  StudyPhase? get currentPhase => schedule?.phaseAt(today);
+
+  StudySnapshot? get snapshot => engine?.snapshot;
+
+  StudySchedule? get schedule =>
+      enrollment == null ? null : StudySchedule(enrollment!, protocol);
+
+  Future<void> initialize() async {
+    if (isInitialized) {
+      return;
+    }
+    await _repository.initialize();
+    enrollment = await _repository.loadEnrollment();
+    protocol =
+        await _repository.loadProtocol() ?? const StudyProtocolConfig.phase1();
+    final existingEvents = await _repository.events();
+    setupComplete = existingEvents.any(
+      (StudyEvent event) => event.type == EventType.setupCompleted,
+    );
+    if (enrollment != null) {
+      await _createEngine();
+    }
+    await refreshPermissions();
+    _healthSubscription = _sensingService.health.listen((
+      CollectionHealth health,
+    ) {
+      collectionHealth = health;
+      notifyListeners();
+    });
+    isInitialized = true;
+    notifyListeners();
+    if (enrollment != null && setupComplete && _isStudyActive()) {
+      await _sensingService.start(enrollment!);
+    }
+    await _synchronizeNotifications();
+  }
+
+  Future<void> enroll({
+    required String participantId,
+    required DateTime labDate,
+    required String protocolVersion,
+  }) async {
+    if (!Enrollment.isValidParticipantId(participantId)) {
+      throw const FormatException('Use the format DWIE-P001');
+    }
+    await _runBusy(() async {
+      final timestamp = _now();
+      enrollment = Enrollment(
+        participantId: participantId,
+        labDate: DateTime(labDate.year, labDate.month, labDate.day),
+        protocolVersion: protocolVersion,
+        deploymentId: _newId(),
+        enrolledAt: timestamp.utcTimestamp,
+      );
+      protocol = const StudyProtocolConfig.phase1();
+      await _repository.saveEnrollment(enrollment!, protocol);
+      await _createEngine();
+      setupComplete = false;
+    });
+  }
+
+  Future<void> requestPermission(PermissionKind permission) async {
+    await _sensingService.request(permission);
+    await refreshPermissions();
+    final activeEnrollment = enrollment;
+    if (activeEnrollment != null) {
+      await _repository.append(
+        StudyEvent.create(
+          id: _newId(),
+          enrollment: activeEnrollment,
+          type: EventType.permissionChanged,
+          sourceTime: _now(),
+          appVersion: appVersion,
+          payload: <String, Object?>{
+            'permission': permission.name,
+            'state': permissions[permission]?.name ?? 'unavailable',
+          },
+        ),
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshPermissions() async {
+    permissions = await _sensingService.permissionStates();
+    notifyListeners();
+  }
+
+  Future<void> completeSetup() async {
+    final activeEnrollment = enrollment;
+    if (activeEnrollment == null || setupComplete) {
+      return;
+    }
+    await _runBusy(() async {
+      await _repository.append(
+        StudyEvent.create(
+          id: _newId(),
+          enrollment: activeEnrollment,
+          type: EventType.setupCompleted,
+          sourceTime: _now(),
+          appVersion: appVersion,
+          payload: <String, Object?>{
+            'available_permissions': permissions.entries
+                .where(
+                  (MapEntry<PermissionKind, PermissionState> entry) =>
+                      entry.value == PermissionState.allowed,
+                )
+                .map(
+                  (MapEntry<PermissionKind, PermissionState> entry) =>
+                      entry.key.name,
+                )
+                .toList(growable: false),
+          },
+        ),
+      );
+      setupComplete = true;
+      if (_isStudyActive()) {
+        await _sensingService.start(activeEnrollment);
+      }
+      await _synchronizeNotifications();
+    });
+  }
+
+  Future<void> submitEma(EmaResponse response) async {
+    final activeEngine = engine;
+    if (activeEngine == null) {
+      return;
+    }
+    await _runBusy(() async {
+      await activeEngine.submitEma(response);
+      await _synchronizeNotifications();
+    });
+  }
+
+  Future<void> startLabSession() async {
+    final activeEngine = engine;
+    if (activeEngine == null) {
+      return;
+    }
+    await _runBusy(activeEngine.startLabSession);
+  }
+
+  Future<void> endLabSession() async {
+    final activeEngine = engine;
+    if (activeEngine == null) {
+      return;
+    }
+    await _runBusy(activeEngine.endLabSession);
+  }
+
+  Future<RepositorySnapshot> repositorySnapshot() => _repository.snapshot();
+
+  Future<void> onAppResumed() async {
+    final activeEngine = engine;
+    if (activeEngine == null) return;
+    await refreshPermissions();
+    await activeEngine.recordClockContextIfChanged();
+    await activeEngine.markMissedEmaWindows();
+    await activeEngine.completeIfDue();
+    if (_isStudyActive() && setupComplete) {
+      await _sensingService.start(enrollment!);
+    } else if (activeEngine.snapshot.isComplete) {
+      await _sensingService.stop();
+    }
+    await _synchronizeNotifications();
+    notifyListeners();
+  }
+
+  Future<String> archiveAndReset() async {
+    late String archivePath;
+    await _runBusy(() async {
+      await _sensingService.stop();
+      archivePath = await _repository.archiveAndReset();
+      lastArchivePath = archivePath;
+      enrollment = null;
+      engine = null;
+      setupComplete = false;
+      collectionHealth = const CollectionHealth(
+        state: CollectionHealthState.notStarted,
+      );
+    });
+    return archivePath;
+  }
+
+  Future<void> _createEngine() async {
+    engine = StudyEngine(
+      enrollment: enrollment!,
+      protocol: protocol,
+      repository: _repository,
+      now: _now,
+      newId: _newId,
+      appVersion: appVersion,
+    );
+    await engine!.initialize();
+  }
+
+  bool _isStudyActive() {
+    final phase = schedule?.phaseAt(today);
+    return phase == StudyPhase.baseline ||
+        phase == StudyPhase.lab ||
+        phase == StudyPhase.followUp;
+  }
+
+  Future<void> _synchronizeNotifications() async {
+    final service = _notificationService;
+    final activeSchedule = schedule;
+    final activeEngine = engine;
+    if (service == null || activeSchedule == null || activeEngine == null) {
+      return;
+    }
+    await service.synchronize(
+      schedule: activeSchedule,
+      snapshot: activeEngine.snapshot,
+      now: _now(),
+    );
+  }
+
+  Future<void> _runBusy(Future<void> Function() operation) async {
+    isBusy = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await operation();
+    } on Object catch (error) {
+      errorMessage = error.toString();
+      rethrow;
+    } finally {
+      isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> shutdown() async {
+    await _healthSubscription?.cancel();
+    await _sensingService.dispose();
+    await _repository.close();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_healthSubscription?.cancel());
+    super.dispose();
+  }
+}

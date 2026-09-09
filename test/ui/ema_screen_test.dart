@@ -1,0 +1,79 @@
+import 'package:dwie_cams_app/app/app_controller.dart';
+import 'package:dwie_cams_app/app/dwie_app.dart';
+import 'package:dwie_cams_app/sensing/sensing_service.dart';
+import 'package:dwie_cams_app/storage/study_repository.dart';
+import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late MemoryStudyRepository repository;
+  late AppController controller;
+
+  setUp(() async {
+    repository = MemoryStudyRepository();
+    await repository.initialize();
+    final enrollment = Enrollment(
+      participantId: 'DWIE-P001',
+      labDate: DateTime(2026, 12, 8),
+      protocolVersion: '1.0',
+      deploymentId: 'deployment-1',
+      enrolledAt: DateTime.utc(2026, 12, 1, 3, 30),
+    );
+    await repository.saveEnrollment(
+      enrollment,
+      const StudyProtocolConfig.phase1(),
+    );
+    await repository.append(
+      StudyEvent.create(
+        id: 'setup',
+        enrollment: enrollment,
+        type: EventType.setupCompleted,
+        sourceTime: SourceTimestamp.parse('2026-12-01T07:00:00+05:30'),
+        appVersion: '1.0.0',
+        payload: const <String, Object?>{},
+      ),
+    );
+    var id = 0;
+    controller = AppController(
+      repository: repository,
+      sensingService: FakeSensingService(),
+      now: () => SourceTimestamp.parse('2026-12-01T09:00:00+05:30'),
+      newId: () => 'event-${id++}',
+      appVersion: '1.0.0',
+    );
+    await controller.initialize();
+  });
+
+  testWidgets('requires each answer, reviews, and stores one immutable EMA', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(DwieApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Start check-in'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('How fatigued do you feel?'), findsOneWidget);
+    var next = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Next'),
+    );
+    expect(next.onPressed, isNull);
+
+    for (final value in <String>['4', '3', '5', '7']) {
+      await tester.tap(find.widgetWithText(ChoiceChip, value));
+      await tester.pump();
+      final label = value == '7' ? 'Review answers' : 'Next';
+      await tester.tap(find.widgetWithText(FilledButton, label));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Review your answers'), findsOneWidget);
+    expect(find.text('Fatigue: 4'), findsOneWidget);
+    expect(find.text('Sleep quality: 7'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Submit check-in'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Morning completed'), findsOneWidget);
+    expect(await repository.events(type: EventType.emaSubmitted), hasLength(1));
+  });
+}

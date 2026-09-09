@@ -1,0 +1,36 @@
+import 'package:flutter/material.dart';
+
+final class AboutDataScreen extends StatelessWidget {
+  const AboutDataScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(20),
+    children: <Widget>[
+      Text(
+        'What this app records',
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'The study records screen activity, time in broad app-use categories, steps or movement, battery and charging state, connectivity status, and your check-in answers.',
+      ),
+      const SizedBox(height: 20),
+      Text('What stays private', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 8),
+      const Text(
+        'It does not record names, messages, typed content, contacts, audio, photos, video, precise location, or individual app names.',
+      ),
+      const SizedBox(height: 20),
+      const Card(
+        child: ListTile(
+          leading: Icon(Icons.lock_outline),
+          title: Text('Local and encrypted'),
+          subtitle: Text(
+            'Phase 1 data stays encrypted on this device until an authorized researcher exports it.',
+          ),
+        ),
+      ),
+    ],
+  );
+}
