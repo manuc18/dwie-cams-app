@@ -22,15 +22,15 @@ The app does **not** collect names, contact details, message or typed content, c
 - Android SDK platform 37, Android build tools, and NDK `28.2.13676358`.
 - An Android device with developer mode/USB debugging, or an Android emulator.
 
-From the Flutter repository root used by this workspace:
+With Flutter available on your `PATH`, run from the standalone project:
 
 ```bash
-cd dwie_cams_app
-../bin/flutter pub get
-../bin/flutter analyze
-../bin/flutter test
-../bin/flutter build apk --debug --target-platform android-arm64
-../bin/flutter run -d <device-id>
+cd ~/Desktop/DWIE/dwie_cams_app
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --debug --target-platform android-arm64
+flutter run -d <device-id>
 ```
 
 The debug APK is produced at `build/app/outputs/flutter-apk/app-debug.apk`. Use a properly protected release signing key before distributing study builds.
