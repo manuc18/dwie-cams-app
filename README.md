@@ -1,68 +1,323 @@
-# DWIE Study participant app — Phase 1
+# DWIE CAMS participant app
 
-Android-first, offline-first Flutter application for the 15-day DWIE participant protocol. The app uses CARP Mobile Sensing (CAMS), but deliberately configures no CAMS data endpoint: approved measurements are minimized in memory and stored in an encrypted local SQLite repository. No server URL or credentials are required for Phase 1.
+Android-first, offline-first Flutter application for Phase 1 of the 15-day DWIE research protocol. It uses CARP Mobile Sensing (CAMS) to collect only approved study measurements, minimizes them before persistence, and stores them in an encrypted local database.
 
-## What is implemented
+No server URL or credentials are required for Phase 1.
 
-- Researcher-assisted enrollment using a pseudonymous ID in the form `DWIE-P001`, laboratory date, and protocol version.
-- A seven-day baseline, Day 0 laboratory visit, and seven-day follow-up.
-- Morning (07:00–11:00) and evening (18:00–22:00) EMA check-ins for fatigue, stress, workload, and sleep quality.
-- Day 0 start/end laboratory markers and append-only event history.
-- Screen state, broad app-use category/duration, steps/activity, battery/charging, connectivity status, and collection-health sensing.
-- Per-record AES-256-GCM encryption at rest with the database key held by Android secure storage.
-- Researcher PIN gate, five-attempt lockout, password-encrypted `.dwie` export, checksum verification, share sheet, and archive-before-reset behavior.
-- Local check-in reminders and reconstruction of study state after process restart.
+![DWIE participant onboarding running on Android](docs/dwie-live-onboarding.png)
 
-The app does **not** collect names, contact details, message or typed content, contacts, call logs, audio, photos, video, precise location, Wi-Fi identifiers, Bluetooth observations, IP addresses, or individual app names/packages in the stored dataset.
+## Current status
 
-## Prerequisites
+- Android participant application implemented.
+- Live Android emulator launch verified.
+- 41 automated tests covering study logic, UI, storage, encryption, export, sensing minimization, notifications, and recovery.
+- Static analysis clean at the last project verification.
+- Debug APK builds successfully.
+- Physical-device validation remains required for every Android model used in the study.
 
-- Flutter compatible with Dart 3.13 (this workspace was verified with Flutter `3.48.0-1.0.pre-70`).
+See [Device validation](docs/device-validation.md) for the detailed validation matrix.
+
+## Phase 1 capabilities
+
+- Researcher-assisted enrollment with a pseudonymous ID such as `DWIE-P001`.
+- Seven baseline days, Day 0 laboratory visit, and seven follow-up days.
+- Morning EMA window from 07:00 to 11:00.
+- Evening EMA window from 18:00 to 22:00.
+- Fatigue, stress, workload, and sleep-quality check-ins.
+- Ordered, single-use laboratory start and end markers on Day 0.
+- Screen state, broad app-use category and duration, steps or activity, battery, charging, connectivity, and collection-health measurements.
+- Local reminders and recovery after the app process restarts.
+- Researcher PIN gate with five-attempt lockout.
+- Password-encrypted `.dwie` exports with checksum verification.
+- Archive-before-reset behavior that preserves the encrypted database.
+
+The app does **not** store names, contact details, messages, typed content, contacts, call logs, audio, photos, video, precise location, Wi-Fi identifiers, Bluetooth observations, IP addresses, or individual app names and package names.
+
+## Repository structure
+
+```text
+dwie_cams_app/
+├── android/                  Android application and native integration
+├── docs/                     Validation notes and screenshots
+├── integration_test/         Android lifecycle and recovery tests
+├── lib/
+│   ├── app/                  Application bootstrap, state, and theme
+│   ├── export/               Encrypted research export creation
+│   ├── notifications/        Local EMA reminders
+│   ├── sensing/              CAMS configuration and data minimization
+│   ├── storage/              Encrypted SQLite and secure key storage
+│   ├── study/                Protocol models, schedule, and study engine
+│   ├── ui/                   Participant, setup, and researcher screens
+│   └── main.dart             Application entry point
+├── test/                     Unit, widget, integration-host, and visual tests
+├── pubspec.yaml              Flutter dependencies and package metadata
+└── README.md                 Project setup and operating guide
+```
+
+Generated directories such as `.dart_tool/` and `build/` are not source code and should not be committed.
+
+## Requirements
+
+- macOS, Linux, or Windows development computer.
+- Flutter with Dart 3.10 or newer. Verified locally with Flutter 3.47.2 and Dart 3.13.2.
 - Java 17 or newer.
-- Android SDK platform 37, Android build tools, and NDK `28.2.13676358`.
-- An Android device with developer mode/USB debugging, or an Android emulator.
+- Android SDK with Android platform 37 available.
+- An Android emulator or a physical Android device.
+- Full Xcode is **not** required for Android development.
 
-With Flutter available on your `PATH`, run from the standalone project:
+Check the environment:
+
+```bash
+flutter --version
+flutter doctor -v
+flutter emulators
+flutter devices
+```
+
+The Android toolchain should have a green check in `flutter doctor -v`.
+
+## First-time setup
 
 ```bash
 cd ~/Desktop/DWIE/dwie_cams_app
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --debug --target-platform android-arm64
-flutter run -d <device-id>
 ```
 
-The debug APK is produced at `build/app/outputs/flutter-apk/app-debug.apk`. Use a properly protected release signing key before distributing study builds.
+If the repository is cloned under a different name or location, use that path instead.
 
-## Participant and researcher workflow
+## Run on an Android emulator
 
-1. Complete formal consent outside the app.
-2. On the enrollment screen, enter the assigned pseudonymous ID, confirm the laboratory date and protocol, and review the derived study dates.
-3. Follow the guided Android access cards. A denied or unavailable permission becomes a visible coverage gap; it does not block all other collection.
-4. The participant uses Today for check-ins and can review Study status, My data, and Help at any time.
-5. Study staff open **Help → Researcher access**. On first use, create a six-digit local PIN. Five failed attempts lock researcher access for five minutes.
-6. Create an encrypted export with a strong password of at least 12 characters. Transfer the `.dwie` file and its password through separate channels. The app decrypts and verifies every file checksum before opening the Android share sheet.
-7. Archive and reset only after confirming the participant ID and re-entering the researcher PIN. Reset renames and preserves the encrypted database; it has no deletion path.
+List the available emulators:
 
-## Android access notes
+```bash
+flutter emulators
+```
 
-- **Usage access:** Android Settings grants access to aggregate foreground usage. The native bridge maps packages to broad categories; package names and application labels are discarded before persistence.
-- **Physical activity:** used for step/activity context. Location is not requested.
-- **Battery optimization:** the setup card opens Android’s system settings. Manufacturer behavior varies, so background reliability must be verified on each study device model.
-- **Notifications:** reminders are reconstructed from encrypted study state whenever the app starts or resumes. Because the intentionally narrow manifest omits boot-completed access, participants should open the app once after a reboot.
-- **`QUERY_ALL_PACKAGES`:** needed to map installed packages to Android’s broad application category. This permission is highly restricted by Google Play policy; Phase 1 is intended for controlled sideload/internal research distribution unless a separate Play policy review approves it.
+Start one using the ID shown in the first column. This computer currently has an emulator named `small_phone`:
 
-The final manifest explicitly removes unused Bluetooth, Wi-Fi identifier, coarse-location, beacon, package-deletion, and location-foreground-service entries brought in transitively by sensing dependencies.
+```bash
+flutter emulators --launch small_phone
+```
 
-## Export format and recovery
+Wait for it to appear:
 
-`.dwie` files begin with `DWIE1`, followed by a length-prefixed JSON cryptographic header and AES-256-GCM ciphertext. PBKDF2-HMAC-SHA256 derives a distinct key from the export password using a random salt and 310,000 iterations. The encrypted ZIP contains a manifest, SHA-256 checksums, grouped NDJSON event files, and analysis-friendly CSV tables.
+```bash
+flutter devices
+```
 
-Export is non-destructive. A failed export removes only its incomplete `.partial` file. If the application is interrupted, reopening it reconstructs enrollment, check-in completion, lab markers, notification intent, and sensing intent from the encrypted metadata and append-only events.
+Then run the app using the Android device ID reported by Flutter:
 
-## Future CAWS/server integration
+```bash
+flutter run -d emulator-5554
+```
 
-Keep Phase 1 local-first. When CAWS credentials become available, add an `UploadService` beside `StudyExportService`; upload only a successfully verified `.dwie` artifact, retain retry/audit state as append-only events, and do not give CAMS a raw measurement endpoint. This preserves the tested minimization boundary and avoids embedding long-lived server credentials in the application.
+The emulator number can change. Always use the current ID from `flutter devices`.
 
-See [device-validation.md](docs/device-validation.md) for the completed checks and the physical-device validation matrix.
+While `flutter run` is active:
+
+- Press `r` for hot reload.
+- Press `R` for a full hot restart.
+- Press `d` to detach while leaving the app open.
+- Press `q` to stop the app.
+
+## Run on a physical Android phone
+
+1. Open the phone's **Settings → About phone**.
+2. Tap **Build number** seven times to enable Developer options.
+3. Enable **USB debugging** under Developer options.
+4. Connect the phone by USB and approve the computer's debugging prompt.
+5. Confirm that Flutter detects it:
+
+```bash
+flutter devices
+adb devices
+```
+
+6. Launch using the device ID shown by Flutter:
+
+```bash
+flutter run -d <android-device-id>
+```
+
+Keep the phone unlocked during the first installation and permission setup.
+
+## Five-minute demonstration
+
+1. Launch the app and review the study and privacy introduction.
+2. Confirm that formal consent was completed outside the app.
+3. Continue to enrollment and enter `DWIE-P001`.
+4. Keep protocol version `1.0` and choose today's date as the lab date to demonstrate Day 0 controls.
+5. Review the calculated 15-day study period and finish enrollment.
+6. Work through the Android access cards. A denied permission is recorded as a coverage gap and does not disable unrelated collection.
+7. Open **Today** to show the current phase, collection health, EMA status, and Day 0 laboratory markers.
+8. Open **Study status**, **My data**, and **Help** from the participant navigation.
+9. Open **Help → Researcher access** and create a six-digit researcher PIN.
+10. Create an encrypted export using a password of at least 12 characters.
+
+EMA submission is available only inside its configured morning or evening time window. Lab start and end markers are available only on Day 0.
+
+## Android permissions and setup
+
+- **Notifications:** used for local EMA reminders.
+- **Physical activity:** used for step and movement context; location is not requested.
+- **Usage access:** granted from Android Settings and used to derive broad app-use category and duration. Package names and labels are discarded before storage.
+- **Battery optimization:** participants should exempt the app where the manufacturer permits it. Android behavior varies by device model.
+- **Foreground service:** supports active study collection and collection-health reporting.
+
+The manifest deliberately removes transitive Bluetooth, beacon, Wi-Fi identifier, coarse-location, package-deletion, and location-foreground-service components that are outside the Phase 1 protocol.
+
+Participants should open the app once after restarting their phone so state and reminders are reconstructed.
+
+## Tests and analysis
+
+Run the complete host suite:
+
+```bash
+flutter test
+```
+
+Run static analysis and formatting checks:
+
+```bash
+flutter analyze
+dart format --output=none --set-exit-if-changed lib test integration_test
+```
+
+Run an Android integration test on a connected target:
+
+```bash
+flutter test integration_test/cams_lifecycle_test.dart -d <android-device-id>
+```
+
+The physical-device matrix in `docs/device-validation.md` must be completed on every supported manufacturer and model before participant deployment.
+
+## Build and install a demo APK
+
+Build an ARM64 debug APK:
+
+```bash
+flutter build apk --debug --target-platform android-arm64
+```
+
+Output:
+
+```text
+build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Install it over USB:
+
+```bash
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
+```
+
+The debug APK is intended for development and controlled demonstrations only. The current Android release configuration also uses the debug signing key; configure a protected release-signing key before distributing builds to study participants.
+
+For controlled manual installation, transfer the APK to the phone, open it from the Files app, and grant the requested “Install unknown apps” permission. Disable that permission again afterward if it is no longer needed.
+
+## Participant workflow
+
+1. Complete formal consent with the study team outside the application.
+2. Enroll using the assigned pseudonymous participant ID, approved lab date, and protocol version.
+3. Complete the guided Android access setup.
+4. Open **Today** during the morning and evening EMA windows.
+5. Leave collection enabled during the 15-day protocol.
+6. Open the app once after every phone restart.
+7. Contact the study team if **Study status** reports a persistent collection gap.
+
+Participants should not access researcher export or reset functions.
+
+## Researcher workflow
+
+1. Open **Help → Researcher access**.
+2. On first use, create a six-digit PIN known only to authorized study staff.
+3. Review participant ID, protocol version, study phase, and collection status.
+4. Create a `.dwie` export using a strong password of at least 12 characters.
+5. Transfer the export and password through separate approved channels.
+6. Verify receipt before performing archive and reset.
+7. Archive and reset only after confirming the participant ID and re-entering the researcher PIN.
+
+Five failed PIN attempts lock researcher access for five minutes. Reset preserves the previous encrypted database as an archive; the application does not provide a direct deletion path.
+
+## Storage and export security
+
+- Local study records use per-record AES-256-GCM encryption.
+- The database key is held by Android secure storage.
+- Events are append-only and study state is reconstructed from encrypted metadata and events.
+- `.dwie` exports use AES-256-GCM encryption.
+- PBKDF2-HMAC-SHA256 derives the export key from a password using a random salt and 310,000 iterations.
+- The encrypted archive contains a manifest, SHA-256 checksums, grouped NDJSON event files, and analysis-friendly CSV files.
+- Export is non-destructive; a failed export removes only its incomplete `.partial` file.
+
+Never commit `.dwie` exports, participant data, passwords, signing keys, or credentials to GitHub.
+
+## GitHub setup
+
+Create an empty private repository in the DWIE GitHub organization. Do not initialize it with another README, `.gitignore`, or license. Then connect this local repository:
+
+```bash
+git remote add origin git@github.com:<organization>/dwie-cams-app.git
+git push -u origin main
+```
+
+Use a separate repository for future experiment-control code, analysis code, or research documentation.
+
+## Troubleshooting
+
+### Flutter offers only macOS and Chrome
+
+No Android target is running. Start an emulator first:
+
+```bash
+flutter emulators
+flutter emulators --launch small_phone
+flutter devices
+flutter run -d emulator-5554
+```
+
+Do not choose macOS or Chrome for this Android-first application.
+
+### `xcrun` cannot find `xcodebuild`
+
+Flutter attempted to build the macOS application because macOS was selected as the target. Start an Android emulator and pass its device ID with `-d`. Installing Xcode is unnecessary unless macOS or iOS development is intentionally added later.
+
+### Emulator does not appear after launch
+
+Wait for Android to finish booting and run `flutter devices` again. On the current Homebrew Android CLI setup, the emulator can also be launched directly:
+
+```bash
+android --sdk=/opt/homebrew/share/android-commandlinetools emulator start small_phone
+```
+
+### Android licenses are missing
+
+```bash
+flutter doctor --android-licenses
+flutter doctor -v
+```
+
+### First build is slow
+
+The first Android run downloads dependencies and compiles Gradle artifacts. Later builds and hot reloads reuse the cache and are substantially faster.
+
+### Beacon service message during debug startup
+
+CAMS brings a beacon plugin transitively, but Bluetooth and beacon sensing are intentionally outside this protocol. The Android manifest removes those components. A debug log may report that the beacon service is not declared; the participant UI still launches and Phase 1 does not depend on that plugin.
+
+### Reminders after a phone restart
+
+The manifest intentionally omits boot-completed access. Ask the participant to open the app once after every reboot so reminders and sensing intent are reconstructed.
+
+## Known deployment constraints
+
+- No server upload exists in Phase 1; researchers export encrypted `.dwie` files locally.
+- Physical-device CAMS lifecycle and OEM background behavior must be validated before study deployment.
+- `QUERY_ALL_PACKAGES` is restricted by Google Play policy. Phase 1 should use controlled sideloading or an approved internal distribution route unless a separate Play policy review authorizes publication.
+- The current build is not production-signed.
+- Some transitive CAMS plugins currently emit a Kotlin Gradle compatibility warning with newer Flutter versions and will need dependency upgrades before that warning becomes an error.
+
+## Future server integration
+
+When CAWS credentials become available, add a dedicated upload service beside the existing export service. Upload only a successfully verified `.dwie` artifact, keep retry and audit state as append-only events, and avoid providing CAMS with a raw measurement endpoint. This preserves the tested data-minimization boundary and avoids embedding long-lived server credentials in the participant application.
