@@ -10,9 +10,8 @@ No server URL or credentials are required for Phase 1.
 
 - Android participant application implemented.
 - Live Android emulator launch verified.
-- 41 automated tests covering study logic, UI, storage, encryption, export, sensing minimization, notifications, and recovery.
-- Static analysis clean at the last project verification.
-- Debug APK builds successfully.
+- Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
+- Version 1.1.0+2 uses a permanent release-signing workflow and Firebase App Distribution tooling.
 - Physical-device validation remains required for every Android model used in the study.
 
 See [Device validation](docs/device-validation.md) for the detailed validation matrix.
@@ -23,12 +22,14 @@ See [Device validation](docs/device-validation.md) for the detailed validation m
 - Seven baseline days, Day 0 laboratory visit, and seven follow-up days.
 - Morning EMA window from 07:00 to 11:00.
 - Evening EMA window from 18:00 to 22:00.
-- Fatigue, stress, workload, and sleep-quality check-ins.
+- Five required morning questions covering current mental fatigue, current stress, emotional drain, previous-night sleep, and capability for today's demands.
+- Five required evening questions covering daily mental demand, daily stress, current mental fatigue, emotional drain, and detachment from work or study.
 - Ordered, single-use laboratory start and end markers on Day 0.
 - Screen state, broad app-use category and duration, steps or activity, battery, charging, connectivity, and collection-health measurements.
 - Local reminders and recovery after the app process restarts.
 - Researcher PIN gate with five-attempt lockout.
-- Password-encrypted `.dwie` exports with checksum verification.
+- A one-time study-wide export passphrase held in Android secure storage after researcher-PIN authorization.
+- Password-encrypted `.dwie` transfer files with checksum verification and a bundled reader that extracts analysis-ready CSV and NDJSON.
 - Archive-before-reset behavior that preserves the encrypted database.
 
 The app does **not** store names, contact details, messages, typed content, contacts, call logs, audio, photos, video, precise location, Wi-Fi identifiers, Bluetooth observations, IP addresses, or individual app names and package names.
@@ -154,7 +155,8 @@ Keep the phone unlocked during the first installation and permission setup.
 7. Open **Today** to show the current phase, collection health, EMA status, and Day 0 laboratory markers.
 8. Open **Study status**, **My data**, and **Help** from the participant navigation.
 9. Open **Help → Researcher access** and create a six-digit researcher PIN.
-10. Create an encrypted export using a password of at least 12 characters.
+10. Set the study export passphrase once, then create and share an encrypted export.
+11. On the research computer, verify and extract the export into readable CSV files using the bundled reader.
 
 EMA submission is available only inside its configured morning or evening time window. Lab start and end markers are available only on Day 0.
 
@@ -193,7 +195,7 @@ flutter test integration_test/cams_lifecycle_test.dart -d <android-device-id>
 
 The physical-device matrix in `docs/device-validation.md` must be completed on every supported manufacturer and model before participant deployment.
 
-## Build and install a demo APK
+## Build and install APKs
 
 Build an ARM64 debug APK:
 
@@ -213,7 +215,20 @@ Install it over USB:
 adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-The debug APK is intended for development and controlled demonstrations only. The current Android release configuration also uses the debug signing key; configure a protected release-signing key before distributing builds to study participants.
+The debug APK is intended only for development and controlled demonstrations.
+
+For participant distribution, complete the permanent signing setup in
+[Firebase App Distribution](docs/firebase-app-distribution.md), then run:
+
+```bash
+scripts/build_android_release.sh
+```
+
+The signed universal APK is created at:
+
+```text
+build/app/outputs/flutter-apk/app-release.apk
+```
 
 For controlled manual installation, transfer the APK to the phone, open it from the Files app, and grant the requested “Install unknown apps” permission. Disable that permission again afterward if it is no longer needed.
 
@@ -234,10 +249,20 @@ Participants should not access researcher export or reset functions.
 1. Open **Help → Researcher access**.
 2. On first use, create a six-digit PIN known only to authorized study staff.
 3. Review participant ID, protocol version, study phase, and collection status.
-4. Create a `.dwie` export using a strong password of at least 12 characters.
-5. Transfer the export and password through separate approved channels.
-6. Verify receipt before performing archive and reset.
-7. Archive and reset only after confirming the participant ID and re-entering the researcher PIN.
+4. On first use only, set the strong study export passphrase of at least 12 characters. It is stored in Android secure storage and is separate from the researcher PIN.
+5. On later visits, create a `.dwie` export without inventing another password.
+6. Transfer the export and its study passphrase through separate approved channels.
+7. Verify and extract the file on the research computer:
+
+```bash
+dart run tool/dwie_export_reader.dart \
+  --input /path/to/DWIE_P001_xxxxxxxxxxxx.dwie \
+  --output /path/to/DWIE_P001_export
+```
+
+8. Open `tables/ema.csv`, `tables/sensing.csv`, or the grouped NDJSON files in the verified output folder.
+9. Verify receipt before performing archive and reset.
+10. Archive and reset only after confirming the participant ID and re-entering the researcher PIN.
 
 Five failed PIN attempts lock researcher access for five minutes. Reset preserves the previous encrypted database as an archive; the application does not provide a direct deletion path.
 
@@ -248,8 +273,8 @@ Five failed PIN attempts lock researcher access for five minutes. Reset preserve
 - Events are append-only and study state is reconstructed from encrypted metadata and events.
 - `.dwie` exports use AES-256-GCM encryption.
 - PBKDF2-HMAC-SHA256 derives the export key from a password using a random salt and 310,000 iterations.
-- The encrypted archive contains a manifest, SHA-256 checksums, grouped NDJSON event files, and analysis-friendly CSV files.
-- Export is non-destructive; a failed export removes only its incomplete `.partial` file.
+- The encrypted archive contains a manifest, SHA-256 checksums, grouped NDJSON event files, normalized `ema.csv` and `sensing.csv` tables, and a data dictionary.
+- The reader authenticates and verifies every checksum before writing plaintext. Successful extraction is atomic; failed verification leaves no partial dataset.
 
 Never commit `.dwie` exports, participant data, passwords, signing keys, or credentials to GitHub.
 
@@ -258,7 +283,7 @@ Never commit `.dwie` exports, participant data, passwords, signing keys, or cred
 Create an empty private repository in the DWIE GitHub organization. Do not initialize it with another README, `.gitignore`, or license. Then connect this local repository:
 
 ```bash
-git remote add origin git@github.com:<organization>/dwie-cams-app.git
+git remote add origin git@github.com:manuc18/dwie-cams-app.git
 git push -u origin main
 ```
 
@@ -302,6 +327,10 @@ flutter doctor -v
 
 The first Android run downloads dependencies and compiles Gradle artifacts. Later builds and hot reloads reuse the cache and are substantially faster.
 
+### The phone asks to install or update every time
+
+Launch **DWIE Study** from the phone's app icon after installation; do not reopen the APK from Downloads. Distribute every participant build with the same permanent signing key and a higher version code. A debug-signed copy cannot be updated by a production-signed APK, so export required data and uninstall the debug copy before the first participant release.
+
 ### Beacon service message during debug startup
 
 CAMS brings a beacon plugin transitively, but Bluetooth and beacon sensing are intentionally outside this protocol. The Android manifest removes those components. A debug log may report that the beacon service is not declared; the participant UI still launches and Phase 1 does not depend on that plugin.
@@ -315,7 +344,7 @@ The manifest intentionally omits boot-completed access. Ask the participant to o
 - No server upload exists in Phase 1; researchers export encrypted `.dwie` files locally.
 - Physical-device CAMS lifecycle and OEM background behavior must be validated before study deployment.
 - `QUERY_ALL_PACKAGES` is restricted by Google Play policy. Phase 1 should use controlled sideloading or an approved internal distribution route unless a separate Play policy review authorizes publication.
-- The current build is not production-signed.
+- Firebase upload requires an authorized Firebase account, the registered Firebase App ID, and a tester-group alias; local release building does not.
 - Some transitive CAMS plugins currently emit a Kotlin Gradle compatibility warning with newer Flutter versions and will need dependency upgrades before that warning becomes an error.
 
 ## Future server integration

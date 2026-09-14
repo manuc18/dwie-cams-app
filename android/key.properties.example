@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties. The copied file is ignored by Git.
+# Keep the permanent keystore outside the repository and back it up securely.
+storeFile=/Users/manuchaudhary/Desktop/DWIE/secure/dwie-release.jks
+storePassword=REPLACE_LOCALLY
+keyAlias=dwie-release
+keyPassword=REPLACE_LOCALLY

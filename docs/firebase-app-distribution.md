@@ -1,0 +1,122 @@
+# Signed Android releases with Firebase App Distribution
+
+This project distributes private Phase 1 Android builds as a universal,
+production-signed APK. The signing identity must remain stable across every
+release. Android accepts an update only when its package ID and signing key
+match the installed application.
+
+## One-time release signing setup
+
+1. Create the secure folder outside the repository:
+
+   ```bash
+   mkdir -p ~/Desktop/DWIE/secure
+   chmod 700 ~/Desktop/DWIE/secure
+   ```
+
+2. Generate the permanent key interactively. Do not paste its password into
+   chat, an issue, a commit, or shell history:
+
+   ```bash
+   keytool -genkeypair -v \
+     -keystore ~/Desktop/DWIE/secure/dwie-release.jks \
+     -storetype JKS \
+     -keyalg RSA \
+     -keysize 2048 \
+     -validity 10000 \
+     -alias dwie-release
+   ```
+
+3. Back up `dwie-release.jks` and its password in approved institutional
+   storage. Losing either prevents future updates to existing installations.
+4. Copy the safe template and replace both password placeholders locally:
+
+   ```bash
+   cp android/key.properties.example android/key.properties
+   chmod 600 android/key.properties
+   ```
+
+Both the keystore and `android/key.properties` are excluded from Git. Confirm
+before committing:
+
+```bash
+git status --ignored --short android/key.properties
+```
+
+## Build and inspect a release
+
+```bash
+scripts/build_android_release.sh
+```
+
+The universal APK is written to:
+
+```text
+build/app/outputs/flutter-apk/app-release.apk
+```
+
+Before a participant release, verify its signature, package and version with
+the Android SDK tools:
+
+```bash
+apksigner verify --verbose --print-certs \
+  build/app/outputs/flutter-apk/app-release.apk
+aapt dump badging build/app/outputs/flutter-apk/app-release.apk
+```
+
+The package must be `org.dwie.research.dwie_cams_app`, the version must be
+`1.1.0` (code `2`), and the label must be `DWIE Study`.
+
+## One-time Firebase setup
+
+1. Create or select the institutional Firebase project.
+2. Register an Android app with package ID
+   `org.dwie.research.dwie_cams_app`.
+3. Enable App Distribution and create a private tester group, for example
+   **phase1-participants**, noting its group alias.
+4. Install the Firebase CLI and sign in with the authorized research account:
+
+   ```bash
+   firebase login
+   firebase projects:list
+   ```
+
+No Firebase SDK or server credential is required inside this offline-first
+app merely to distribute an APK.
+
+## Publish a participant build
+
+Write non-sensitive release notes to the ignored `release-notes.txt`, then:
+
+```bash
+export FIREBASE_APP_ID='1:1234567890:android:replace-with-real-id'
+export FIREBASE_TESTER_GROUP='phase1-participants'
+scripts/distribute_firebase.sh
+```
+
+The App ID is available under Firebase **Project settings → General → Your
+apps**. Use the tester group alias, not its display name. The script validates
+all inputs before contacting Firebase and never prints signing secrets.
+
+## Participant installation and updates
+
+1. Add only the participant's approved email address to the tester group.
+2. The participant opens Firebase's invitation on the Android phone, signs in
+   with the invited Google account, accepts the invitation, and downloads the
+   signed build.
+3. The participant launches **DWIE Study** from the phone's app icon. They
+   should not reopen the downloaded APK file each time.
+4. For a new study build, increment the version in `pubspec.yaml`, sign with
+   the same permanent keystore, and distribute it to the same group. Android
+   then offers an update rather than a separate or incompatible installation.
+
+If a debug-signed app is already installed, first export any required study
+data. The debug copy must then be uninstalled before the first production-
+signed installation because Android will not update across signing identities.
+
+## Release record
+
+For each release, record the version, build date, Git commit, signing
+certificate SHA-256 fingerprint, Firebase release link, tester group, and the
+physical-device validation results. Do not record signing passwords or
+participant data in GitHub.
