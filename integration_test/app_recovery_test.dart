@@ -44,12 +44,15 @@ void main() {
       final first = build(firstSensing);
       await first.initialize();
       await first.submitEma(
-        const EmaResponse(
+        EmaResponse(
           period: EmaPeriod.morning,
-          fatigue: 4,
-          stress: 3,
-          workload: 5,
-          sleepQuality: 7,
+          scores: <String, int>{
+            'mental_fatigue_now': 4,
+            'stress_now': 3,
+            'emotional_drain_now': 5,
+            'sleep_quality_last_night': 7,
+            'capability_for_demands_today': 6,
+          },
         ),
       );
       await first.shutdown();

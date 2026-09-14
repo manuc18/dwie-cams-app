@@ -7,7 +7,8 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'app/app_controller.dart';
-import 'app/dwie_app.dart';
+import 'app/app_bootstrap.dart';
+import 'app/app_runtime.dart';
 import 'export/study_export_service.dart';
 import 'notifications/ema_notification_service.dart';
 import 'sensing/android_study_bridge.dart';
@@ -18,8 +19,13 @@ import 'storage/researcher_authenticator.dart';
 import 'storage/secure_key_store.dart';
 import 'study/study_models.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(AppBootstrap(loader: buildAppRuntime));
+}
+
+Future<AppRuntime> buildAppRuntime() async {
+  const appVersion = '1.1.0';
   final secureKeys = FlutterSecureKeyStore();
   final documents = await getApplicationDocumentsDirectory();
   final repository = EncryptedSqliteRepository(
@@ -32,7 +38,7 @@ Future<void> main() async {
   final sensing = CamsSensingService(
     repository: repository,
     androidBridge: bridge,
-    appVersion: '1.0.0',
+    appVersion: appVersion,
     newId: ids.v4,
   );
   final controller = AppController(
@@ -40,20 +46,18 @@ Future<void> main() async {
     sensingService: sensing,
     now: () => SourceTimestamp.fromDateTime(DateTime.now()),
     newId: ids.v4,
-    appVersion: '1.0.0',
+    appVersion: appVersion,
     notificationService: EmaNotificationService(
       backend: FlutterStudyNotificationBackend(),
     ),
   );
   await controller.initialize();
-  runApp(
-    DwieApp(
-      controller: controller,
-      researcherAuthenticator: ResearcherAuthenticator(store: secureKeys),
-      exportPassphraseStore: SecureExportPassphraseStore(secureKeys),
-      exportService: StudyExportService(
-        exportDirectory: Directory(path.join(documents.path, 'exports')),
-      ),
+  return AppRuntime(
+    controller: controller,
+    researcherAuthenticator: ResearcherAuthenticator(store: secureKeys),
+    exportPassphraseStore: SecureExportPassphraseStore(secureKeys),
+    exportService: StudyExportService(
+      exportDirectory: Directory(path.join(documents.path, 'exports')),
     ),
   );
 }
