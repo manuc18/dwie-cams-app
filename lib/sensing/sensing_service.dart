@@ -310,5 +310,5 @@ final class FakeSensingService implements SensingService {
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() => stop();
 }

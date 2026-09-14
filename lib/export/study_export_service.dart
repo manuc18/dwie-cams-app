@@ -36,6 +36,7 @@ final class StudyExportService implements StudyExporter {
   final Directory _exportDirectory;
   final ExportRandomBytes _randomBytes;
 
+  @override
   Future<String> createExport(
     RepositorySnapshot snapshot, {
     required String password,
@@ -254,7 +255,7 @@ final class StudyExportService implements StudyExporter {
         await destination.parent.create(recursive: true);
         await destination.writeAsBytes(entry.value, flush: true);
       }
-      return temporary.rename(outputDirectory.path);
+      return await temporary.rename(outputDirectory.path);
     } on Object {
       if (await temporary.exists()) {
         await temporary.delete(recursive: true);
