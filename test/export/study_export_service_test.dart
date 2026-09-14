@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:dwie_cams_app/export/study_export_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
@@ -22,18 +23,41 @@ void main() {
       enrollment: enrollment,
       protocol: const StudyProtocolConfig.phase1(),
       events: <StudyEvent>[
+        StudyEvent(
+          id: 'ema-legacy',
+          participantId: enrollment.participantId,
+          deploymentId: enrollment.deploymentId,
+          studyDay: -7,
+          phase: StudyPhase.baseline,
+          type: EventType.emaSubmitted,
+          sourceTime: SourceTimestamp.parse('2026-12-01T08:00:00+05:30'),
+          protocolVersion: '1.0',
+          appVersion: '1.0.0',
+          schemaVersion: 1,
+          payload: const <String, Object?>{
+            'period': 'morning',
+            'fatigue': 4,
+            'stress': 3,
+            'workload': 5,
+            'sleep_quality': 7,
+            'sleep_not_applicable': false,
+          },
+        ),
         StudyEvent.create(
-          id: 'ema-1',
+          id: 'ema-v2',
           enrollment: enrollment,
           type: EventType.emaSubmitted,
-          sourceTime: SourceTimestamp.parse('2026-12-01T09:00:00+05:30'),
-          appVersion: '1.0.0',
-          payload: const EmaResponse(
+          sourceTime: SourceTimestamp.parse('2026-12-01T19:00:00+05:30'),
+          appVersion: '1.1.0',
+          payload: EmaResponse(
             period: EmaPeriod.morning,
-            fatigue: 4,
-            stress: 3,
-            workload: 5,
-            sleepQuality: 7,
+            scores: const <String, int>{
+              'mental_fatigue_now': 2,
+              'stress_now': 3,
+              'emotional_drain_now': 4,
+              'sleep_quality_last_night': 8,
+              'capability_for_demands_today': 9,
+            },
           ).toJson(),
         ),
         StudyEvent.create(
@@ -45,6 +69,17 @@ void main() {
           payload: const <String, Object?>{
             'permission': 'physicalActivity',
             'state': 'allowed',
+          },
+        ),
+        StudyEvent.create(
+          id: 'battery-1',
+          enrollment: enrollment,
+          type: EventType.battery,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:02:00+05:30'),
+          appVersion: '1.1.0',
+          payload: const <String, Object?>{
+            'level_percent': 82,
+            'charging_state': 'charging',
           },
         ),
       ],
@@ -74,7 +109,8 @@ void main() {
     expect(verified.manifest['participant_id'], 'DWIE-P001');
     expect(verified.manifest['deployment_id'], 'deployment-1');
     expect(verified.manifest['protocol_version'], '1.0');
-    expect(verified.manifest['schema_version'], 1);
+    expect(verified.manifest['schema_version'], 2);
+    expect(verified.manifest['schema_versions'], <Object?>[1, 2]);
     expect(
       verified.files.keys,
       containsAll(<String>[
@@ -84,9 +120,31 @@ void main() {
         'tables/lab_markers.csv',
         'tables/coverage.csv',
         'tables/permissions.csv',
+        'tables/sensing.csv',
+        'data_dictionary.csv',
         'manifest.json',
       ]),
     );
+    expect(File(path).uri.pathSegments.last, startsWith('DWIE_P001_'));
+    expect(File(path).uri.pathSegments.last, isNot(contains('DWIE_DWIE')));
+
+    final emaCsv = utf8.decode(verified.files['tables/ema.csv']!);
+    expect(
+      emaCsv,
+      startsWith(
+        '"event_id","study_day","period","schema_version","question_id","question_text","score","source_timestamp"',
+      ),
+    );
+    expect(emaCsv, contains('"ema-legacy","-7","morning","1","fatigue"'));
+    expect(
+      emaCsv,
+      contains(
+        '"ema-v2","-7","morning","2","sleep_quality_last_night","How well did you sleep last night?","8"',
+      ),
+    );
+    final sensingCsv = utf8.decode(verified.files['tables/sensing.csv']!);
+    expect(sensingCsv, contains('"battery-1"'));
+    expect(sensingCsv, contains('"level_percent","82","percent"'));
   });
 
   test('distinguishes wrong passwords and corrupted ciphertext', () async {
@@ -128,4 +186,44 @@ void main() {
     expect(after.enrollment, before.enrollment);
     expect(after.events, before.events);
   });
+
+  test(
+    'verified extraction is atomic and rejects unsafe destinations',
+    () async {
+      final service = StudyExportService(exportDirectory: directory);
+      final exportPath = await service.createExport(
+        snapshot,
+        password: 'correct horse battery staple',
+      );
+      final output = Directory('${directory.path}/readable');
+
+      await expectLater(
+        service.extractVerifiedExport(
+          inputPath: exportPath,
+          outputDirectory: output,
+          password: 'wrong password',
+        ),
+        throwsA(isA<InvalidExportPasswordException>()),
+      );
+      expect(await output.exists(), isFalse);
+      expect(await Directory('${output.path}.partial').exists(), isFalse);
+
+      final extracted = await service.extractVerifiedExport(
+        inputPath: exportPath,
+        outputDirectory: output,
+        password: 'correct horse battery staple',
+      );
+      expect(extracted.path, output.path);
+      expect(await File('${output.path}/tables/ema.csv').exists(), isTrue);
+
+      await expectLater(
+        service.extractVerifiedExport(
+          inputPath: exportPath,
+          outputDirectory: output,
+          password: 'correct horse battery staple',
+        ),
+        throwsA(isA<ExportDestinationException>()),
+      );
+    },
+  );
 }

@@ -8,11 +8,19 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as path;
 
 import '../storage/study_repository.dart';
+import '../study/ema_instrument.dart';
 import '../study/study_models.dart';
 
 typedef ExportRandomBytes = List<int> Function(int count);
 
-final class StudyExportService {
+abstract interface class StudyExporter {
+  Future<String> createExport(
+    RepositorySnapshot snapshot, {
+    required String password,
+  });
+}
+
+final class StudyExportService implements StudyExporter {
   StudyExportService({
     required Directory exportDirectory,
     ExportRandomBytes? randomBytes,
@@ -51,7 +59,13 @@ final class StudyExportService {
       'participant_id': enrollment.participantId,
       'deployment_id': enrollment.deploymentId,
       'protocol_version': enrollment.protocolVersion,
-      'schema_version': protocol.schemaVersion,
+      'schema_version': StudySchema.currentVersion,
+      'schema_versions':
+          (snapshot.events
+              .map((StudyEvent event) => event.schemaVersion)
+              .toSet()
+              .toList()
+            ..sort()),
       'record_count': snapshot.recordCount,
       'checksums_sha256': checksums,
     };
@@ -97,9 +111,15 @@ final class StudyExportService {
       RegExp('[^A-Za-z0-9_-]'),
       '_',
     );
+    final shortDeployment = safeDeployment.length <= 12
+        ? safeDeployment
+        : safeDeployment.substring(0, 12);
+    final participantToken = enrollment.participantId
+        .replaceFirst(RegExp('^DWIE-'), '')
+        .replaceAll(RegExp('[^A-Za-z0-9_-]'), '_');
     final exportPath = path.join(
       _exportDirectory.path,
-      'DWIE_${enrollment.participantId}_$safeDeployment.dwie',
+      'DWIE_${participantToken}_$shortDeployment.dwie',
     );
     final tempPath = '$exportPath.partial';
     try {
@@ -208,6 +228,50 @@ final class StudyExportService {
     }
   }
 
+  Future<Directory> extractVerifiedExport({
+    required String inputPath,
+    required Directory outputDirectory,
+    required String password,
+  }) async {
+    final verified = await verifyExport(inputPath, password: password);
+    if (await outputDirectory.exists()) {
+      throw const ExportDestinationException();
+    }
+    final temporary = Directory('${outputDirectory.path}.partial');
+    if (await temporary.exists()) {
+      await temporary.delete(recursive: true);
+    }
+    try {
+      await temporary.create(recursive: true);
+      for (final entry in verified.files.entries) {
+        _validateArchivePath(entry.key);
+        final destination = File(
+          path.joinAll(<String>[
+            temporary.path,
+            ...path.posix.split(entry.key),
+          ]),
+        );
+        await destination.parent.create(recursive: true);
+        await destination.writeAsBytes(entry.value, flush: true);
+      }
+      return temporary.rename(outputDirectory.path);
+    } on Object {
+      if (await temporary.exists()) {
+        await temporary.delete(recursive: true);
+      }
+      rethrow;
+    }
+  }
+
+  static void _validateArchivePath(String name) {
+    final normalized = path.posix.normalize(name);
+    if (path.posix.isAbsolute(name) ||
+        normalized != name ||
+        path.posix.split(name).contains('..')) {
+      throw const CorruptExportException();
+    }
+  }
+
   Future<Map<String, List<int>>> _payloadFiles(
     RepositorySnapshot snapshot,
   ) async {
@@ -245,6 +309,8 @@ final class StudyExportService {
     files['tables/permissions.csv'] = utf8.encode(
       _eventCsv(snapshot.events, <EventType>{EventType.permissionChanged}),
     );
+    files['tables/sensing.csv'] = utf8.encode(_sensingCsv(snapshot.events));
+    files['data_dictionary.csv'] = utf8.encode(_dataDictionaryCsv());
     return files;
   }
 
@@ -262,26 +328,154 @@ final class StudyExportService {
 
   static String _emaCsv(List<StudyEvent> events) {
     final rows = <String>[
-      'event_id,study_day,period,fatigue,stress,workload,sleep_quality,sleep_not_applicable,source_timestamp',
+      <String>[
+        'event_id',
+        'study_day',
+        'period',
+        'schema_version',
+        'question_id',
+        'question_text',
+        'score',
+        'source_timestamp',
+      ].map(_csv).join(','),
     ];
     for (final event in events.where(
       (StudyEvent event) => event.type == EventType.emaSubmitted,
     )) {
-      rows.add(
-        <Object?>[
-          event.id,
-          event.studyDay,
-          event.payload['period'],
-          event.payload['fatigue'],
-          event.payload['stress'],
-          event.payload['workload'],
-          event.payload['sleep_quality'],
-          event.payload['sleep_not_applicable'],
-          event.sourceTime.sourceIso8601,
-        ].map(_csv).join(','),
-      );
+      final answers = _emaAnswers(event);
+      for (final answer in answers) {
+        rows.add(
+          <Object?>[
+            event.id,
+            event.studyDay,
+            event.payload['period'],
+            event.schemaVersion,
+            answer.id,
+            answer.question,
+            answer.score,
+            event.sourceTime.sourceIso8601,
+          ].map(_csv).join(','),
+        );
+      }
     }
     return '${rows.join('\n')}\n';
+  }
+
+  static List<_EmaAnswer> _emaAnswers(StudyEvent event) {
+    if (event.schemaVersion >= 2) {
+      final periodName = event.payload['period'];
+      final responses = event.payload['responses'];
+      if (periodName is! String || responses is! Map<Object?, Object?>) {
+        return const <_EmaAnswer>[];
+      }
+      final period = EmaPeriod.values.cast<EmaPeriod?>().firstWhere(
+        (EmaPeriod? value) => value?.name == periodName,
+        orElse: () => null,
+      );
+      if (period == null) return const <_EmaAnswer>[];
+      final scores = responses.cast<String, Object?>();
+      return EmaInstrument.forPeriod(period).questions
+          .where((EmaQuestion question) => scores[question.id] is num)
+          .map(
+            (EmaQuestion question) => _EmaAnswer(
+              question.id,
+              question.prompt,
+              (scores[question.id]! as num).toInt(),
+            ),
+          )
+          .toList(growable: false);
+    }
+    const legacyQuestions = <String, String>{
+      'fatigue': 'How fatigued do you feel?',
+      'stress': 'How stressed do you feel?',
+      'workload': 'How high is your workload?',
+      'sleep_quality': 'How was your sleep quality?',
+    };
+    return legacyQuestions.entries
+        .where((entry) => event.payload[entry.key] is num)
+        .map(
+          (entry) => _EmaAnswer(
+            entry.key,
+            entry.value,
+            (event.payload[entry.key]! as num).toInt(),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  static String _sensingCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        'event_id',
+        'study_day',
+        'event_type',
+        'source_timestamp',
+        'metric',
+        'value',
+        'unit',
+      ].map(_csv).join(','),
+    ];
+    const sensingTypes = <EventType>{
+      EventType.screen,
+      EventType.appUsage,
+      EventType.steps,
+      EventType.battery,
+      EventType.connectivity,
+    };
+    for (final event in events.where(
+      (StudyEvent event) => sensingTypes.contains(event.type),
+    )) {
+      for (final metric in event.payload.entries) {
+        final value = metric.value is List<Object?>
+            ? (metric.value! as List<Object?>).join('|')
+            : metric.value;
+        rows.add(
+          <Object?>[
+            event.id,
+            event.studyDay,
+            event.type.name,
+            event.sourceTime.sourceIso8601,
+            metric.key,
+            value,
+            _unitForMetric(metric.key),
+          ].map(_csv).join(','),
+        );
+      }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _unitForMetric(String metric) => switch (metric) {
+    'level_percent' => 'percent',
+    'duration_seconds' => 'seconds',
+    'steps_since_reboot' => 'steps',
+    _ => '',
+  };
+
+  static String _dataDictionaryCsv() {
+    final rows = <List<String>>[
+      <String>['file', 'column', 'description', 'allowed_values_or_unit'],
+      <String>['tables/ema.csv', 'score', 'Participant EMA response', '0-10'],
+      <String>[
+        'tables/ema.csv',
+        'schema_version',
+        'Questionnaire schema used for this response',
+        '1 or 2',
+      ],
+      <String>[
+        'tables/sensing.csv',
+        'event_type',
+        'Privacy-minimized sensing domain',
+        'screen, appUsage, steps, battery, connectivity',
+      ],
+      <String>[
+        'tables/sensing.csv',
+        'value',
+        'Recorded metric value',
+        'See unit column',
+      ],
+    ];
+    return '${rows.map((row) => row.map(_csv).join(',')).join('\n')}\n';
   }
 
   static String _eventCsv(List<StudyEvent> events, Set<EventType> types) {
@@ -360,4 +554,16 @@ final class InvalidExportPasswordException implements Exception {
 
 final class CorruptExportException implements Exception {
   const CorruptExportException();
+}
+
+final class ExportDestinationException implements Exception {
+  const ExportDestinationException();
+}
+
+final class _EmaAnswer {
+  const _EmaAnswer(this.id, this.question, this.score);
+
+  final String id;
+  final String question;
+  final int score;
 }
