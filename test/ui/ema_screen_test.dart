@@ -3,6 +3,7 @@ import 'package:dwie_cams_app/app/dwie_app.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/ui/participant/ema_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,27 +54,55 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Start check-in'));
     await tester.pumpAndSettle();
 
-    expect(find.text('How fatigued do you feel?'), findsOneWidget);
+    expect(find.text('Question 1 of 5'), findsOneWidget);
+    expect(
+      find.text('How mentally fatigued do you feel right now?'),
+      findsOneWidget,
+    );
+    expect(find.text('0  Not at all'), findsOneWidget);
+    expect(find.text('10  Extremely'), findsOneWidget);
     var next = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Next'),
     );
     expect(next.onPressed, isNull);
 
-    for (final value in <String>['4', '3', '5', '7']) {
+    for (final value in <String>['4', '3', '5', '7', '8']) {
       await tester.tap(find.widgetWithText(ChoiceChip, value));
       await tester.pump();
-      final label = value == '7' ? 'Review answers' : 'Next';
+      final label = value == '8' ? 'Review answers' : 'Next';
       await tester.tap(find.widgetWithText(FilledButton, label));
       await tester.pumpAndSettle();
     }
 
     expect(find.text('Review your answers'), findsOneWidget);
-    expect(find.text('Fatigue: 4'), findsOneWidget);
-    expect(find.text('Sleep quality: 7'), findsOneWidget);
+    expect(
+      find.text('How mentally fatigued do you feel right now?'),
+      findsOneWidget,
+    );
+    expect(find.text('4'), findsOneWidget);
+    expect(find.text('How well did you sleep last night?'), findsOneWidget);
+    expect(find.text('7'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Submit check-in'));
     await tester.pumpAndSettle();
 
     expect(find.text('Morning completed'), findsOneWidget);
     expect(await repository.events(type: EventType.emaSubmitted), hasLength(1));
+  });
+
+  testWidgets('shows the approved evening instrument', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EmaScreen(controller: controller, period: EmaPeriod.evening),
+      ),
+    );
+
+    expect(find.text('Evening check-in'), findsOneWidget);
+    expect(
+      find.text('How mentally demanding was your day today?'),
+      findsOneWidget,
+    );
+    expect(find.text('Question 1 of 5'), findsOneWidget);
   });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
+import '../../study/ema_instrument.dart';
 import '../../study/study_models.dart';
 
 final class EmaScreen extends StatefulWidget {
@@ -15,7 +16,9 @@ final class EmaScreen extends StatefulWidget {
 
 final class _EmaScreenState extends State<EmaScreen> {
   var _step = 0;
-  final List<int?> _answers = <int?>[null, null, null, null];
+  final Map<String, int> _answers = <String, int>{};
+
+  EmaInstrument get _instrument => EmaInstrument.forPeriod(widget.period);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -23,69 +26,69 @@ final class _EmaScreenState extends State<EmaScreen> {
     body: SafeArea(
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 180),
-        child: _step < 4 ? _question(context) : _review(context),
+        child: _step < _instrument.questions.length
+            ? _question(context)
+            : _review(context),
       ),
     ),
   );
 
   Widget _question(BuildContext context) {
-    final prompts = <String>[
-      'How fatigued do you feel?',
-      'How stressed do you feel?',
-      'How high is your workload?',
-      'How was your sleep quality?',
-    ];
-    return Padding(
+    final question = _instrument.questions[_step];
+    return ListView(
       key: ValueKey<int>(_step),
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            'Question ${_step + 1} of 4',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            prompts[_step],
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          const Text('Choose from 0 (lowest) to 10 (highest).'),
-          const SizedBox(height: 24),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              for (var value = 0; value <= 10; value++)
-                ChoiceChip(
-                  label: Text('$value'),
-                  selected: _answers[_step] == value,
-                  onSelected: (_) => setState(() => _answers[_step] = value),
-                ),
-            ],
-          ),
-          if (_step == 3 && widget.period == EmaPeriod.evening) ...<Widget>[
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: () => setState(() => _answers[_step] = -1),
-              child: const Text('Not applicable'),
+      children: <Widget>[
+        Text(
+          'Question ${_step + 1} of ${_instrument.questions.length}',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        const SizedBox(height: 12),
+        Text(question.prompt, style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            Flexible(child: Text('0  ${question.lowLabel}')),
+            const SizedBox(width: 16),
+            Flexible(
+              child: Text(
+                '10  ${question.highLabel}',
+                textAlign: TextAlign.end,
+              ),
             ),
           ],
-          const Spacer(),
-          FilledButton(
-            onPressed: _answers[_step] == null
-                ? null
-                : () => setState(() => _step += 1),
-            child: Text(_step == 3 ? 'Review answers' : 'Next'),
+        ),
+        const SizedBox(height: 24),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (var value = 0; value <= 10; value++)
+              ChoiceChip(
+                label: Text('$value'),
+                selected: _answers[question.id] == value,
+                onSelected: (_) =>
+                    setState(() => _answers[question.id] = value),
+              ),
+          ],
+        ),
+        const SizedBox(height: 40),
+        FilledButton(
+          onPressed: _answers[question.id] == null
+              ? null
+              : () => setState(() => _step += 1),
+          child: Text(
+            _step == _instrument.questions.length - 1
+                ? 'Review answers'
+                : 'Next',
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Widget _review(BuildContext context) {
-    final sleepNotApplicable = _answers[3] == -1;
     return ListView(
       key: const ValueKey<String>('review'),
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
@@ -95,26 +98,22 @@ final class _EmaScreenState extends State<EmaScreen> {
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 16),
-        Text('Fatigue: ${_answers[0]}'),
-        Text('Stress: ${_answers[1]}'),
-        Text('Workload: ${_answers[2]}'),
-        Text(
-          'Sleep quality: ${sleepNotApplicable ? 'Not applicable' : _answers[3]}',
-        ),
+        for (final question in _instrument.questions)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(question.prompt),
+            trailing: Text(
+              '${_answers[question.id]}',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
         const SizedBox(height: 24),
         FilledButton(
           onPressed: widget.controller.isBusy
               ? null
               : () async {
                   await widget.controller.submitEma(
-                    EmaResponse(
-                      period: widget.period,
-                      fatigue: _answers[0]!,
-                      stress: _answers[1]!,
-                      workload: _answers[2]!,
-                      sleepQuality: sleepNotApplicable ? null : _answers[3],
-                      sleepNotApplicable: sleepNotApplicable,
-                    ),
+                    EmaResponse(period: widget.period, scores: _answers),
                   );
                   if (context.mounted) {
                     Navigator.of(context).pop();
