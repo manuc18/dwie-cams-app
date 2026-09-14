@@ -1,4 +1,5 @@
 import '../storage/study_repository.dart';
+import 'ema_instrument.dart';
 import 'study_models.dart';
 import 'study_schedule.dart';
 
@@ -201,20 +202,13 @@ final class StudyEngine {
       );
 
   static void _validateResponse(EmaResponse response) {
-    final values = <int>[
-      response.fatigue,
-      response.stress,
-      response.workload,
-      if (response.sleepQuality != null) response.sleepQuality!,
-    ];
-    if (values.any((int value) => value < 0 || value > 10)) {
-      throw const InvalidEmaResponseException();
-    }
-    final validSleep =
-        response.sleepQuality != null ||
-        (response.period == EmaPeriod.evening && response.sleepNotApplicable);
-    if (!validSleep ||
-        (response.sleepQuality != null && response.sleepNotApplicable)) {
+    final expected = EmaInstrument.forPeriod(
+      response.period,
+    ).questions.map((EmaQuestion question) => question.id).toSet();
+    final actual = response.scores.keys.toSet();
+    if (actual.difference(expected).isNotEmpty ||
+        expected.difference(actual).isNotEmpty ||
+        response.scores.values.any((int value) => value < 0 || value > 10)) {
       throw const InvalidEmaResponseException();
     }
   }

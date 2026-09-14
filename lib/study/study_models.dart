@@ -4,6 +4,10 @@ enum StudyPhase { preStudy, baseline, lab, followUp, complete }
 
 enum EmaPeriod { morning, evening }
 
+abstract final class StudySchema {
+  static const currentVersion = 2;
+}
+
 final class Enrollment {
   const Enrollment({
     required this.participantId,
@@ -103,7 +107,7 @@ final class StudyProtocolConfig {
       morningEnd = const StudyTime(11, 0),
       eveningStart = const StudyTime(18, 0),
       eveningEnd = const StudyTime(22, 0),
-      schemaVersion = 1;
+      schemaVersion = StudySchema.currentVersion;
 
   final int baselineDays;
   final int followUpDays;
@@ -285,29 +289,15 @@ enum EventType {
 }
 
 final class EmaResponse {
-  const EmaResponse({
-    required this.period,
-    required this.fatigue,
-    required this.stress,
-    required this.workload,
-    this.sleepQuality,
-    this.sleepNotApplicable = false,
-  });
+  EmaResponse({required this.period, required Map<String, int> scores})
+    : scores = Map<String, int>.unmodifiable(scores);
 
   final EmaPeriod period;
-  final int fatigue;
-  final int stress;
-  final int workload;
-  final int? sleepQuality;
-  final bool sleepNotApplicable;
+  final Map<String, int> scores;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'period': period.name,
-    'fatigue': fatigue,
-    'stress': stress,
-    'workload': workload,
-    'sleep_quality': sleepQuality,
-    'sleep_not_applicable': sleepNotApplicable,
+    'responses': scores,
   };
 }
 
@@ -335,7 +325,7 @@ final class StudyEvent {
     required String appVersion,
     required Map<String, Object?> payload,
     String? labSessionId,
-    int schemaVersion = 1,
+    int schemaVersion = StudySchema.currentVersion,
   }) {
     final labDate = DateTime(
       enrollment.labDate.year,

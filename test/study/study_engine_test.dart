@@ -1,4 +1,5 @@
 import 'package:dwie_cams_app/storage/study_repository.dart';
+import 'package:dwie_cams_app/study/ema_instrument.dart';
 import 'package:dwie_cams_app/study/study_engine.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,12 +43,15 @@ void main() {
 
   test('accepts a valid open EMA and makes the submission immutable', () async {
     await buildEngine('2026-12-01T08:00:00+05:30');
-    const response = EmaResponse(
+    final response = EmaResponse(
       period: EmaPeriod.morning,
-      fatigue: 4,
-      stress: 3,
-      workload: 5,
-      sleepQuality: 7,
+      scores: const <String, int>{
+        'mental_fatigue_now': 4,
+        'stress_now': 3,
+        'emotional_drain_now': 5,
+        'sleep_quality_last_night': 7,
+        'capability_for_demands_today': 8,
+      },
     );
 
     await engine.submitEma(response);
@@ -58,6 +62,11 @@ void main() {
       throwsA(isA<ImmutableSubmissionException>()),
     );
     expect(await repository.events(type: EventType.emaSubmitted), hasLength(1));
+    final stored = (await repository.events(
+      type: EventType.emaSubmitted,
+    )).single;
+    expect(stored.schemaVersion, StudySchema.currentVersion);
+    expect(stored.payload['responses'], response.scores);
   });
 
   test('rejects EMA after the window and values outside zero to ten', () async {
@@ -65,12 +74,15 @@ void main() {
 
     await expectLater(
       engine.submitEma(
-        const EmaResponse(
+        EmaResponse(
           period: EmaPeriod.morning,
-          fatigue: 4,
-          stress: 3,
-          workload: 5,
-          sleepQuality: 7,
+          scores: const <String, int>{
+            'mental_fatigue_now': 4,
+            'stress_now': 3,
+            'emotional_drain_now': 5,
+            'sleep_quality_last_night': 7,
+            'capability_for_demands_today': 8,
+          },
         ),
       ),
       throwsA(isA<EmaWindowClosedException>()),
@@ -79,43 +91,63 @@ void main() {
     currentTime = SourceTimestamp.parse('2026-12-01T18:30:00+05:30');
     await expectLater(
       engine.submitEma(
-        const EmaResponse(
+        EmaResponse(
           period: EmaPeriod.evening,
-          fatigue: 11,
-          stress: 3,
-          workload: 5,
-          sleepNotApplicable: true,
+          scores: const <String, int>{
+            'mental_demand_day': 11,
+            'stress_day': 3,
+            'mental_fatigue_now': 5,
+            'emotional_drain_after_activities': 7,
+            'detachment_from_work_study': 2,
+          },
         ),
       ),
       throwsA(isA<InvalidEmaResponseException>()),
     );
   });
 
-  test('requires an evening sleep answer or explicit not applicable', () async {
+  test('requires exactly the selected period question identifiers', () async {
     await buildEngine('2026-12-01T19:00:00+05:30');
 
     await expectLater(
       engine.submitEma(
-        const EmaResponse(
+        EmaResponse(
           period: EmaPeriod.evening,
-          fatigue: 4,
-          stress: 3,
-          workload: 5,
+          scores: const <String, int>{
+            'mental_demand_day': 4,
+            'stress_day': 3,
+            'mental_fatigue_now': 5,
+            'emotional_drain_after_activities': 7,
+          },
         ),
       ),
       throwsA(isA<InvalidEmaResponseException>()),
     );
 
-    await engine.submitEma(
-      const EmaResponse(
-        period: EmaPeriod.evening,
-        fatigue: 4,
-        stress: 3,
-        workload: 5,
-        sleepNotApplicable: true,
+    await expectLater(
+      engine.submitEma(
+        EmaResponse(
+          period: EmaPeriod.evening,
+          scores: const <String, int>{
+            'mental_demand_day': 4,
+            'stress_day': 3,
+            'mental_fatigue_now': 5,
+            'emotional_drain_after_activities': 7,
+            'detachment_from_work_study': 2,
+            'unexpected': 1,
+          },
+        ),
       ),
+      throwsA(isA<InvalidEmaResponseException>()),
     );
-    expect(await repository.events(type: EventType.emaSubmitted), hasLength(1));
+    expect(await repository.events(type: EventType.emaSubmitted), isEmpty);
+  });
+
+  test('instrument and response identifiers stay aligned', () {
+    for (final period in EmaPeriod.values) {
+      final questions = EmaInstrument.forPeriod(period).questions;
+      expect(questions.map((question) => question.id).toSet(), hasLength(5));
+    }
   });
 
   test('records a closed EMA window as missed exactly once', () async {
