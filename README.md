@@ -184,7 +184,7 @@ Run static analysis and formatting checks:
 
 ```bash
 flutter analyze
-dart format --output=none --set-exit-if-changed lib test integration_test
+dart format --output=none --set-exit-if-changed lib test integration_test tool
 ```
 
 Run an Android integration test on a connected target:

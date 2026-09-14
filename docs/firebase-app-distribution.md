@@ -20,9 +20,9 @@ match the installed application.
    ```bash
    keytool -genkeypair -v \
      -keystore ~/Desktop/DWIE/secure/dwie-release.jks \
-     -storetype JKS \
+     -storetype PKCS12 \
      -keyalg RSA \
-     -keysize 2048 \
+     -keysize 3072 \
      -validity 10000 \
      -alias dwie-release
    ```
@@ -66,6 +66,10 @@ aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 
 The package must be `org.dwie.research.dwie_cams_app`, the version must be
 `1.1.0` (code `2`), and the label must be `DWIE Study`.
+
+The locally verified Phase 1 certificate SHA-256 fingerprint is
+`49:C1:2D:9C:0C:56:56:28:A4:44:52:FF:75:D4:78:05:2F:53:79:F9:27:5F:4A:E8:AF:30:FC:01:A0:70:68:EE`.
+Confirm this fingerprint for every participant build.
 
 ## One-time Firebase setup
 

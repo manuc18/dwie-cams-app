@@ -1,7 +1,10 @@
 # DWIE Phase 1 device validation
 
-Validation date: 8 September 2026  
-Sample data only: `DWIE-P001` / `visual-fixture`
+Validation date: 14 September 2026
+
+Application source commit: `ad90427`
+
+Sample data only: `DWIE-P001` / emulator fixtures
 
 ## Automated and build evidence
 
@@ -9,17 +12,19 @@ Sample data only: `DWIE-P001` / `visual-fixture`
 |---|---|---|
 | Dart formatting | Pass | `dart format --output=none --set-exit-if-changed` |
 | Static analysis | Pass | `flutter analyze` reports no issues |
-| Host behavior suite | Pass | 41 tests; includes schedule, encryption, engine, minimization, UI, auth, export, reminders, restart recovery, and visual layout |
+| Host behavior suite | Pass | 53 tests; includes schedule, encryption, engine, minimization, UI, auth, readable export, reminders, startup, restart recovery, and visual layout |
 | Compact UI layout | Pass | 360×640 Today golden renders without framework/overflow exceptions |
-| Android ARM64 debug compile | Pass | `build/app/outputs/flutter-apk/app-debug.apk` |
-| Emulator install and launch | Pass | APK installed and reached the live DWIE onboarding screen on the `small_phone` Android 16.1 ARM64 emulator |
-| APK SHA-256 | Pass | `7d8468245d343aa9f364fd119a985776ff7345fabca42627f7203d1edd617734` |
-| Merged permission audit | Pass | Approved permissions only, plus debug-only `INTERNET` and AndroidX’s app-signature receiver permission |
-| Physical Android CAMS lifecycle | Not run | No Android target was attached in this environment |
+| Android recovery integration | Pass | Enrollment, EMA state, and collection intent recovered after restart on the `small_phone` ARM64 emulator |
+| Controller sensing lifecycle integration | Pass | Active collection resumed idempotently and stopped during disposal on the emulator |
+| Signed universal release build | Pass | `DWIE-Study-1.1.0-build-2.apk`, package `org.dwie.research.dwie_cams_app`, version code `2`, version name `1.1.0` |
+| APK signature | Pass | One 3072-bit RSA signer; APK Signature Scheme v2; certificate SHA-256 `49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee` |
+| APK SHA-256 | Pass | `622d606f74315bf6fe2e4c5500f3f880cd9d6ef624c4eb36532041a1a7bf421e` |
+| Release install and launch | Pass | Exact signed artifact installed, process remained alive, `MainActivity` was top-resumed, and onboarding was visually inspected |
+| Physical Android CAMS lifecycle | Not run | A real study phone was not attached; OEM background behavior and actual sensor output remain device-validation tasks |
 
 The generated visual fixture is stored at `test/visual/goldens/participant_today_360x640.png`. Flutter’s test font renders glyph blocks in the golden; the test is used for layout geometry and overflow detection, not typography approval.
 
-A direct screenshot from the running Android emulator is stored at `docs/dwie-live-onboarding.png`.
+A direct screenshot from the signed release running on the Android emulator is stored at `docs/dwie-live-onboarding.png`.
 
 ## Physical study-device matrix
 
@@ -50,7 +55,7 @@ Run this matrix on every supported manufacturer/model before participant deploym
 Device-only command once an emulator/device is available:
 
 ```bash
-../bin/flutter test integration_test/cams_lifecycle_test.dart -d <android-device-id>
+flutter test integration_test/cams_lifecycle_test.dart -d <android-device-id>
 ```
 
 Record Android version, device manufacturer/model, app build hash, each granted/denied permission, background duration, and any OEM-specific battery settings alongside the result.
