@@ -3,19 +3,22 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../export/study_export_service.dart';
 import '../../storage/researcher_authenticator.dart';
+import '../../storage/export_passphrase_store.dart';
 import 'researcher_screen.dart';
 
 final class ResearcherGateScreen extends StatefulWidget {
   const ResearcherGateScreen({
     required this.controller,
     required this.authenticator,
+    required this.exportPassphraseStore,
     required this.exportService,
     super.key,
   });
 
   final AppController controller;
   final ResearcherAuthenticator authenticator;
-  final StudyExportService exportService;
+  final ExportPassphraseStore exportPassphraseStore;
+  final StudyExporter exportService;
 
   @override
   State<ResearcherGateScreen> createState() => _ResearcherGateScreenState();
@@ -147,6 +150,7 @@ final class _ResearcherGateScreenState extends State<ResearcherGateScreen> {
           builder: (_) => ResearcherScreen(
             controller: widget.controller,
             authenticator: widget.authenticator,
+            exportPassphraseStore: widget.exportPassphraseStore,
             exportService: widget.exportService,
           ),
         ),

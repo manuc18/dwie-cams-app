@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app/app_controller.dart';
 import '../../export/study_export_service.dart';
 import '../../storage/researcher_authenticator.dart';
+import '../../storage/export_passphrase_store.dart';
 
 typedef ExportShare = Future<void> Function(String path);
 
@@ -11,6 +12,7 @@ final class ResearcherScreen extends StatefulWidget {
   const ResearcherScreen({
     required this.controller,
     required this.authenticator,
+    required this.exportPassphraseStore,
     required this.exportService,
     this.shareExport,
     super.key,
@@ -18,7 +20,8 @@ final class ResearcherScreen extends StatefulWidget {
 
   final AppController controller;
   final ResearcherAuthenticator authenticator;
-  final StudyExportService exportService;
+  final ExportPassphraseStore exportPassphraseStore;
+  final StudyExporter exportService;
   final ExportShare? shareExport;
 
   @override
@@ -27,16 +30,24 @@ final class ResearcherScreen extends StatefulWidget {
 
 final class _ResearcherScreenState extends State<ResearcherScreen> {
   int? _recordCount;
+  bool? _hasPassphrase;
+  var _exportBusy = false;
 
   @override
   void initState() {
     super.initState();
     _loadCount();
+    _loadPassphraseState();
   }
 
   Future<void> _loadCount() async {
     final snapshot = await widget.controller.repositorySnapshot();
     if (mounted) setState(() => _recordCount = snapshot.recordCount);
+  }
+
+  Future<void> _loadPassphraseState() async {
+    final hasPassphrase = (await widget.exportPassphraseStore.load()) != null;
+    if (mounted) setState(() => _hasPassphrase = hasPassphrase);
   }
 
   @override
@@ -84,10 +95,25 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: _showExportDialog,
+              onPressed: _exportBusy || _hasPassphrase == null
+                  ? null
+                  : _createOrConfigureExport,
               icon: const Icon(Icons.lock_outline),
               label: const Text('Create encrypted export'),
             ),
+            const SizedBox(height: 8),
+            Text(
+              _hasPassphrase == true
+                  ? 'Study export passphrase configured'
+                  : 'Set the study-wide passphrase once before the first export.',
+            ),
+            if (_hasPassphrase == true)
+              TextButton(
+                onPressed: _exportBusy
+                    ? null
+                    : () => _showPassphraseDialog(replacing: true),
+                child: const Text('Change study export passphrase'),
+              ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _showResetDialog,
@@ -104,7 +130,37 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
     );
   }
 
-  Future<void> _showExportDialog() async {
+  Future<void> _createOrConfigureExport() async {
+    final passphrase = await widget.exportPassphraseStore.load();
+    if (passphrase == null) {
+      await _showPassphraseDialog(replacing: false);
+      return;
+    }
+    setState(() => _exportBusy = true);
+    try {
+      final snapshot = await widget.controller.repositorySnapshot();
+      final exportPath = await widget.exportService.createExport(
+        snapshot,
+        password: passphrase,
+      );
+      await (widget.shareExport ?? _share)(exportPath);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Encrypted export created')),
+        );
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Export failed: $error')));
+      }
+    } finally {
+      if (mounted) setState(() => _exportBusy = false);
+    }
+  }
+
+  Future<void> _showPassphraseDialog({required bool replacing}) async {
     final password = TextEditingController();
     final confirmation = TextEditingController();
     String? error;
@@ -114,13 +170,19 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
       barrierDismissible: false,
       builder: (BuildContext dialogContext) => StatefulBuilder(
         builder: (BuildContext context, StateSetter setDialogState) => AlertDialog(
-          title: const Text('Encrypted export'),
+          title: Text(
+            replacing
+                ? 'Change study export passphrase'
+                : 'Set study export passphrase',
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Text(
-                  'Use a strong transfer password and send it through a separate channel.',
+                Text(
+                  replacing
+                      ? 'New exports will use this passphrase. Existing files keep their original passphrase.'
+                      : 'Set this once for the DWIE study and back it up in the approved institutional password manager.',
                 ),
                 TextField(
                   key: const Key('export-password'),
@@ -169,20 +231,17 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
                       }
                       setDialogState(() => busy = true);
                       try {
-                        final snapshot = await widget.controller
-                            .repositorySnapshot();
-                        final exportPath = await widget.exportService
-                            .createExport(snapshot, password: password.text);
-                        await (widget.shareExport ?? _share)(exportPath);
+                        await widget.exportPassphraseStore.save(password.text);
+                        if (mounted) setState(() => _hasPassphrase = true);
                         if (dialogContext.mounted) Navigator.pop(dialogContext);
                       } on Object catch (caught) {
                         setDialogState(() {
                           busy = false;
-                          error = 'Export failed: $caught';
+                          error = 'Could not save passphrase: $caught';
                         });
                       }
                     },
-              child: const Text('Create export'),
+              child: const Text('Save passphrase'),
             ),
           ],
         ),

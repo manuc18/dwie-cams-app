@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../export/study_export_service.dart';
 import '../../storage/researcher_authenticator.dart';
+import '../../storage/export_passphrase_store.dart';
 import '../researcher/researcher_gate_screen.dart';
 import 'about_data_screen.dart';
 import 'help_screen.dart';
@@ -15,13 +16,15 @@ final class ParticipantHomeScreen extends StatefulWidget {
   const ParticipantHomeScreen({
     required this.controller,
     this.researcherAuthenticator,
+    this.exportPassphraseStore,
     this.exportService,
     super.key,
   });
 
   final AppController controller;
   final ResearcherAuthenticator? researcherAuthenticator;
-  final StudyExportService? exportService;
+  final ExportPassphraseStore? exportPassphraseStore;
+  final StudyExporter? exportService;
 
   @override
   State<ParticipantHomeScreen> createState() => _ParticipantHomeScreenState();
@@ -60,13 +63,15 @@ final class _ParticipantHomeScreenState extends State<ParticipantHomeScreen>
         controller: widget.controller,
         onResearcherAccess:
             widget.researcherAuthenticator == null ||
-                widget.exportService == null
+                widget.exportService == null ||
+                widget.exportPassphraseStore == null
             ? null
             : () => Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
                   builder: (_) => ResearcherGateScreen(
                     controller: widget.controller,
                     authenticator: widget.researcherAuthenticator!,
+                    exportPassphraseStore: widget.exportPassphraseStore!,
                     exportService: widget.exportService!,
                   ),
                 ),

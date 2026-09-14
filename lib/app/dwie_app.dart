@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../export/study_export_service.dart';
 import '../storage/researcher_authenticator.dart';
+import '../storage/export_passphrase_store.dart';
 import '../ui/onboarding/onboarding_screen.dart';
 import '../ui/participant/participant_home_screen.dart';
 import '../ui/setup/permission_setup_screen.dart';
@@ -12,13 +13,15 @@ final class DwieApp extends StatelessWidget {
   const DwieApp({
     required this.controller,
     this.researcherAuthenticator,
+    this.exportPassphraseStore,
     this.exportService,
     super.key,
   });
 
   final AppController controller;
   final ResearcherAuthenticator? researcherAuthenticator;
-  final StudyExportService? exportService;
+  final ExportPassphraseStore? exportPassphraseStore;
+  final StudyExporter? exportService;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -42,6 +45,7 @@ final class DwieApp extends StatelessWidget {
         return ParticipantHomeScreen(
           controller: controller,
           researcherAuthenticator: researcherAuthenticator,
+          exportPassphraseStore: exportPassphraseStore,
           exportService: exportService,
         );
       },

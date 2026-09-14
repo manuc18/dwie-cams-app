@@ -13,6 +13,7 @@ import 'notifications/ema_notification_service.dart';
 import 'sensing/android_study_bridge.dart';
 import 'sensing/cams_sensing_service.dart';
 import 'storage/encrypted_sqlite_repository.dart';
+import 'storage/export_passphrase_store.dart';
 import 'storage/researcher_authenticator.dart';
 import 'storage/secure_key_store.dart';
 import 'study/study_models.dart';
@@ -49,6 +50,7 @@ Future<void> main() async {
     DwieApp(
       controller: controller,
       researcherAuthenticator: ResearcherAuthenticator(store: secureKeys),
+      exportPassphraseStore: SecureExportPassphraseStore(secureKeys),
       exportService: StudyExportService(
         exportDirectory: Directory(path.join(documents.path, 'exports')),
       ),
