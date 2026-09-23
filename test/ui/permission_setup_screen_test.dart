@@ -80,6 +80,31 @@ void main() {
     ]);
   });
 
+  testWidgets(
+    'describes the Android battery action without promising exemption',
+    (WidgetTester tester) async {
+      sensing.permissions[PermissionKind.batteryOptimization] =
+          PermissionState.needsSetup;
+      await controller.refreshPermissions();
+      await tester.pumpWidget(DwieApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('permission-batteryOptimization')),
+        300,
+      );
+      expect(
+        find.textContaining('allow DWIE Study to run in the background'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('permission-batteryOptimization')));
+      await tester.pump();
+      expect(sensing.requestedPermissions, <PermissionKind>[
+        PermissionKind.batteryOptimization,
+      ]);
+    },
+  );
+
   testWidgets('continues to participant mode and starts available sensing', (
     WidgetTester tester,
   ) async {

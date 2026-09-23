@@ -113,26 +113,29 @@ final class _PermissionCard extends StatelessWidget {
   }
 }
 
-({String title, String body, IconData icon}) _details(PermissionKind kind) =>
-    switch (kind) {
-      PermissionKind.notifications => (
-        title: 'Check-in reminders',
-        body: 'Two quiet reminders help you complete each daily check-in.',
-        icon: Icons.notifications_none,
-      ),
-      PermissionKind.physicalActivity => (
-        title: 'Movement and steps',
-        body: 'Provides everyday activity context without collecting location.',
-        icon: Icons.directions_walk,
-      ),
-      PermissionKind.usageAccess => (
-        title: 'App-use categories',
-        body: 'Records time by broad category, never app names or content.',
-        icon: Icons.apps_outlined,
-      ),
-      PermissionKind.batteryOptimization => (
-        title: 'Background collection',
-        body: 'Helps Android keep approved study collection active.',
-        icon: Icons.battery_saver_outlined,
-      ),
-    };
+({String title, String body, IconData icon}) _details(
+  PermissionKind kind,
+) => switch (kind) {
+  PermissionKind.notifications => (
+    title: 'Check-in reminders',
+    body: 'Two quiet reminders help you complete each daily check-in.',
+    icon: Icons.notifications_none,
+  ),
+  PermissionKind.physicalActivity => (
+    title: 'Movement and steps',
+    body: 'Provides everyday activity context without collecting location.',
+    icon: Icons.directions_walk,
+  ),
+  PermissionKind.usageAccess => (
+    title: 'App-use categories',
+    body: 'Records time by broad category, never app names or content.',
+    icon: Icons.apps_outlined,
+  ),
+  PermissionKind.batteryOptimization => (
+    title: 'Background collection',
+    body:
+        'Open Android Settings and allow DWIE Study to run in the background. '
+        'This helps keep approved collection active when the screen is off.',
+    icon: Icons.battery_saver_outlined,
+  ),
+};
