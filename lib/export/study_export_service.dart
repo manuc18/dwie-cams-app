@@ -750,6 +750,24 @@ final class StudyExportService implements StudyExporter {
         'congruent, incongruent',
       ],
       <String>[
+        'tables/flanker_sessions.csv',
+        'overall_accuracy and condition accuracies',
+        'Flanker accuracy formulas',
+        'correct trial count / all scored trials in the named set; omissions remain in the denominator',
+      ],
+      <String>[
+        'tables/flanker_sessions.csv',
+        'congruent_median_ms and incongruent_median_ms',
+        'Flanker latency formulas',
+        'median response_ms among correct non-omitted trials in the named condition; 0 when none',
+      ],
+      <String>[
+        'tables/flanker_sessions.csv',
+        'rt_interference_ms and accuracy_interference',
+        'Flanker interference formulas',
+        'rt_interference_ms=incongruent_median_ms-congruent_median_ms; accuracy_interference=congruent_accuracy-incongruent_accuracy',
+      ],
+      <String>[
         'tables/cbi_s_scores.csv',
         'primary_refined_total',
         'Primary refined 23-item CBI-S score',
@@ -760,6 +778,18 @@ final class StudyExportService implements StudyExporter {
         'exploratory_full_total',
         'Exploratory 25-item CBI-S score',
         '0-100; responses map 1=0; 2=25; 3=50; 4=75; 5=100; Item 10 reverse-scored',
+      ],
+      <String>[
+        'tables/cbi_s_scores.csv',
+        'primary_subscales',
+        'Mean mapped item score by primary refined CBI-S domain',
+        'personal=1-6; study=7,8,9,11,12,13; colleagues=14-19; teachers=20,21,23,24,25',
+      ],
+      <String>[
+        'tables/cbi_s_scores.csv',
+        'exploratory_subscales',
+        'Mean mapped item score by exploratory CBI-S domain',
+        'personal=1-6; study=7-13 with item 10 reverse-scored; colleagues=14-19; teachers=20-25',
       ],
       <String>[
         'tables/task_attempts.csv',

@@ -292,6 +292,13 @@ void main() {
     expect(dictionary, contains('1=0; 2=25; 3=50; 4=75; 5=100'));
     expect(dictionary, contains('Items 10 and 22 excluded'));
     expect(dictionary, contains('Item 10 reverse-scored'));
+    expect(
+      dictionary,
+      contains('rt_interference_ms=incongruent_median_ms-congruent_median_ms'),
+    );
+    expect(dictionary, contains('accuracy_interference=congruent_accuracy'));
+    expect(dictionary, contains('study=7,8,9,11,12,13'));
+    expect(dictionary, contains('teachers=20,21,23,24,25'));
   });
 
   test('distinguishes wrong passwords and corrupted ciphertext', () async {

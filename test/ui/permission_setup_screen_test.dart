@@ -105,7 +105,7 @@ void main() {
     },
   );
 
-  testWidgets('continues to participant mode and starts available sensing', (
+  testWidgets('continues to participant mode while required sensing waits', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(DwieApp(controller: controller));
@@ -122,6 +122,6 @@ void main() {
 
     expect(find.text('Today'), findsWidgets);
     expect(controller.setupComplete, isTrue);
-    expect(sensing.isStarted, isTrue);
+    expect(sensing.isStarted, isFalse);
   });
 }

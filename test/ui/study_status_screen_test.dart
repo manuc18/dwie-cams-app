@@ -43,6 +43,7 @@ void main() {
       appVersion: '1.0.0',
     );
     await controller.initializeCore();
+    await controller.refreshPermissions();
     return (controller: controller, sensing: sensing);
   }
 
