@@ -5,7 +5,7 @@ enum StudyPhase { preStudy, baseline, lab, followUp, complete }
 enum EmaPeriod { morning, evening }
 
 abstract final class StudySchema {
-  static const currentVersion = 2;
+  static const currentVersion = 3;
 }
 
 final class Enrollment {
@@ -275,6 +275,12 @@ enum EventType {
   setupCompleted,
   emaSubmitted,
   emaMissed,
+  taskStarted,
+  taskAborted,
+  questionnaireDraftSaved,
+  pvtCompleted,
+  flankerCompleted,
+  cbiSSubmitted,
   labStarted,
   labEnded,
   studyCompleted,

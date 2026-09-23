@@ -2,6 +2,7 @@ import '../storage/study_repository.dart';
 import 'ema_instrument.dart';
 import 'study_models.dart';
 import 'study_schedule.dart';
+import 'task_schedule.dart';
 
 typedef TimestampProvider = SourceTimestamp Function();
 typedef IdProvider = String Function();
@@ -27,6 +28,7 @@ final class StudyEngine {
   final IdProvider _newId;
   final String appVersion;
   final List<StudyEvent> _events = <StudyEvent>[];
+  final StudyTaskSchedule _taskSchedule = const StudyTaskSchedule();
 
   bool _initialized = false;
   late int _lastObservedOffset;
@@ -43,6 +45,7 @@ final class StudyEngine {
       ..addAll(await _repository.events());
     _lastObservedOffset = _latestOffset() ?? _now().sourceOffsetMinutes;
     _initialized = true;
+    await _recoverInterruptedTasks();
     await recordClockContextIfChanged();
     await markMissedEmaWindows();
     await completeIfDue();
@@ -65,12 +68,78 @@ final class StudyEngine {
       throw EmaWindowClosedException(response.period);
     }
     final studyDay = schedule.relativeDayAt(timestamp.localCalendarDate);
+    final plan = _planFor(timestamp, response.period);
     if (_hasEmaEvent(EventType.emaSubmitted, studyDay, response.period)) {
       throw ImmutableSubmissionException(response.period);
     }
+    if (!batteryProgress(response.period).canStart(TaskKind.ema)) {
+      throw InvalidTaskOrderException(TaskKind.ema);
+    }
     await _append(EventType.emaSubmitted, timestamp, <String, Object?>{
       'date': _dateToken(timestamp.localCalendarDate),
+      ..._taskContext(plan, TaskKind.ema),
       ...response.toJson(),
+    });
+  }
+
+  BatteryProgress batteryProgress(EmaPeriod period) {
+    _assertInitialized();
+    return BatteryProgress.fromEvents(_planFor(_now(), period), _events);
+  }
+
+  Future<String> startTask(TaskKind kind, EmaPeriod period) async {
+    _assertInitialized();
+    final timestamp = _now();
+    final plan = _planFor(timestamp, period);
+    _validateTaskWindow(plan, timestamp);
+    if (!BatteryProgress.fromEvents(plan, _events).canStart(kind)) {
+      throw InvalidTaskOrderException(kind);
+    }
+    final attemptId = _newId();
+    await _append(EventType.taskStarted, timestamp, <String, Object?>{
+      ..._taskContext(plan, kind),
+      'attempt_id': attemptId,
+    });
+    return attemptId;
+  }
+
+  Future<void> completeTask(
+    TaskKind kind,
+    EmaPeriod period, {
+    required String attemptId,
+    required Map<String, Object?> payload,
+  }) async {
+    _assertInitialized();
+    final timestamp = _now();
+    final plan = _planFor(timestamp, period);
+    _validateAttempt(plan, kind, attemptId);
+    final type = switch (kind) {
+      TaskKind.pvt => EventType.pvtCompleted,
+      TaskKind.flanker => EventType.flankerCompleted,
+      TaskKind.cbiS => EventType.cbiSSubmitted,
+      TaskKind.ema => throw InvalidTaskOrderException(kind),
+    };
+    await _append(type, timestamp, <String, Object?>{
+      ..._taskContext(plan, kind),
+      'attempt_id': attemptId,
+      ...payload,
+    });
+  }
+
+  Future<void> abortTask(
+    TaskKind kind,
+    EmaPeriod period, {
+    required String attemptId,
+    required String reason,
+  }) async {
+    _assertInitialized();
+    final timestamp = _now();
+    final plan = _planFor(timestamp, period);
+    _validateAttempt(plan, kind, attemptId);
+    await _append(EventType.taskAborted, timestamp, <String, Object?>{
+      ..._taskContext(plan, kind),
+      'attempt_id': attemptId,
+      'reason': reason,
     });
   }
 
@@ -89,6 +158,11 @@ final class StudyEngine {
     ) {
       final studyDay = schedule.relativeDayAt(day);
       for (final period in EmaPeriod.values) {
+        final plan = _taskSchedule.planForOrdinal(
+          schedule.ordinalDayAt(day),
+          period,
+        );
+        if (!plan.tasks.contains(TaskKind.ema)) continue;
         final window = schedule.emaWindow(day, period);
         if (!window.closesAt.isBefore(timestamp.wallClock)) {
           continue;
@@ -100,6 +174,8 @@ final class StudyEngine {
         await _append(EventType.emaMissed, timestamp, <String, Object?>{
           'date': _dateToken(day),
           'period': period.name,
+          'ordinal_day': schedule.ordinalDayAt(day),
+          'relative_day': studyDay,
         });
       }
     }
@@ -184,6 +260,74 @@ final class StudyEngine {
     );
     await _repository.append(event);
     _events.add(event);
+  }
+
+  BatteryPlan _planFor(SourceTimestamp timestamp, EmaPeriod period) =>
+      _taskSchedule.planForOrdinal(
+        schedule.ordinalDayAt(timestamp.localCalendarDate),
+        period,
+      );
+
+  Map<String, Object?> _taskContext(BatteryPlan plan, TaskKind kind) =>
+      <String, Object?>{
+        'plan_id': plan.id,
+        'ordinal_day': plan.ordinalDay,
+        'relative_day': plan.relativeDay,
+        'period': plan.period.name,
+        'task_kind': kind.name,
+      };
+
+  void _validateTaskWindow(BatteryPlan plan, SourceTimestamp timestamp) {
+    if (!plan.tasks.contains(
+          BatteryProgress.fromEvents(plan, _events).nextTask,
+        ) ||
+        !schedule
+            .emaWindow(timestamp.localCalendarDate, plan.period)
+            .contains(timestamp.wallClock)) {
+      throw InvalidTaskOrderException(
+        BatteryProgress.fromEvents(plan, _events).nextTask ?? TaskKind.ema,
+      );
+    }
+  }
+
+  void _validateAttempt(BatteryPlan plan, TaskKind kind, String attemptId) {
+    final started = _events.any(
+      (event) =>
+          event.type == EventType.taskStarted &&
+          event.payload['plan_id'] == plan.id &&
+          event.payload['task_kind'] == kind.name &&
+          event.payload['attempt_id'] == attemptId,
+    );
+    final ended = _events.any(
+      (event) =>
+          event.payload['attempt_id'] == attemptId &&
+          event.type != EventType.taskStarted,
+    );
+    if (!started ||
+        ended ||
+        !BatteryProgress.fromEvents(plan, _events).canStart(kind)) {
+      throw InvalidTaskOrderException(kind);
+    }
+  }
+
+  Future<void> _recoverInterruptedTasks() async {
+    final started = _events
+        .where((event) => event.type == EventType.taskStarted)
+        .toList(growable: false);
+    for (final event in started) {
+      final attemptId = event.payload['attempt_id'];
+      if (attemptId is! String) continue;
+      final ended = _events.any(
+        (candidate) =>
+            candidate.type != EventType.taskStarted &&
+            candidate.payload['attempt_id'] == attemptId,
+      );
+      if (ended) continue;
+      await _append(EventType.taskAborted, _now(), <String, Object?>{
+        ...event.payload,
+        'reason': 'app_restarted',
+      });
+    }
   }
 
   int? _latestOffset() {
@@ -286,4 +430,10 @@ final class ImmutableSubmissionException implements Exception {
 
 final class InvalidLabTransitionException implements Exception {
   const InvalidLabTransitionException();
+}
+
+final class InvalidTaskOrderException implements Exception {
+  const InvalidTaskOrderException(this.task);
+
+  final TaskKind task;
 }

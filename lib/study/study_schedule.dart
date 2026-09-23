@@ -16,6 +16,9 @@ final class StudySchedule {
   int relativeDayAt(DateTime instant) =>
       _dateOnly(instant).difference(labDate).inDays;
 
+  int ordinalDayAt(DateTime instant) =>
+      relativeDayAt(instant) + protocol.baselineDays + 1;
+
   StudyPhase phaseAt(DateTime instant) {
     final relativeDay = relativeDayAt(instant);
     if (relativeDay < -protocol.baselineDays) {

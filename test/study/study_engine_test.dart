@@ -2,6 +2,7 @@ import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/ema_instrument.dart';
 import 'package:dwie_cams_app/study/study_engine.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/study/task_schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -158,10 +159,10 @@ void main() {
 
     final missed = await repository.events(type: EventType.emaMissed);
     expect(missed, hasLength(1));
-    expect(missed.single.payload, <String, Object?>{
-      'date': '2026-12-01',
-      'period': 'morning',
-    });
+    expect(missed.single.payload, containsPair('date', '2026-12-01'));
+    expect(missed.single.payload, containsPair('period', 'morning'));
+    expect(missed.single.payload, containsPair('ordinal_day', 1));
+    expect(missed.single.payload, containsPair('relative_day', -7));
   });
 
   test('enforces ordered single-use lab markers on Day zero', () async {
@@ -232,5 +233,63 @@ void main() {
     expect(engine.snapshot.labStarted, original.labStarted);
     expect(engine.snapshot.labEnded, original.labEnded);
     expect(engine.snapshot.isComplete, original.isComplete);
+  });
+
+  test('enforces fixed task order and advances only on completion', () async {
+    await buildEngine('2026-12-01T08:00:00+05:30');
+
+    await expectLater(
+      engine.startTask(TaskKind.pvt, EmaPeriod.morning),
+      throwsA(isA<InvalidTaskOrderException>()),
+    );
+    await engine.submitEma(
+      EmaResponse(
+        period: EmaPeriod.morning,
+        scores: const <String, int>{
+          'mental_fatigue_now': 4,
+          'stress_now': 3,
+          'emotional_drain_now': 5,
+          'sleep_quality_last_night': 7,
+          'capability_for_demands_today': 6,
+        },
+      ),
+    );
+    expect(engine.batteryProgress(EmaPeriod.morning).nextTask, TaskKind.pvt);
+
+    final attempt = await engine.startTask(TaskKind.pvt, EmaPeriod.morning);
+    expect(engine.batteryProgress(EmaPeriod.morning).nextTask, TaskKind.pvt);
+    await engine.completeTask(
+      TaskKind.pvt,
+      EmaPeriod.morning,
+      attemptId: attempt,
+      payload: const <String, Object?>{'valid_trials': 20},
+    );
+    expect(engine.batteryProgress(EmaPeriod.morning).isComplete, isTrue);
+  });
+
+  test('restores an unmatched started task as interrupted', () async {
+    await buildEngine('2026-12-01T08:00:00+05:30');
+    await engine.submitEma(
+      EmaResponse(
+        period: EmaPeriod.morning,
+        scores: const <String, int>{
+          'mental_fatigue_now': 4,
+          'stress_now': 3,
+          'emotional_drain_now': 5,
+          'sleep_quality_last_night': 7,
+          'capability_for_demands_today': 6,
+        },
+      ),
+    );
+    await engine.startTask(TaskKind.pvt, EmaPeriod.morning);
+
+    await buildEngine('2026-12-01T08:05:00+05:30');
+
+    final pvt = engine
+        .batteryProgress(EmaPeriod.morning)
+        .tasks
+        .singleWhere((task) => task.kind == TaskKind.pvt);
+    expect(pvt.state, BatteryTaskState.interrupted);
+    expect(await repository.events(type: EventType.taskAborted), hasLength(1));
   });
 }

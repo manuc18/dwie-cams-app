@@ -30,6 +30,9 @@ void main() {
     expect(schedule.relativeDayAt(DateTime(2026, 12, 1, 23, 59)), -7);
     expect(schedule.relativeDayAt(DateTime(2026, 12, 8, 12)), 0);
     expect(schedule.relativeDayAt(DateTime(2026, 12, 15, 23, 59)), 7);
+    expect(schedule.ordinalDayAt(DateTime(2026, 12, 1, 23, 59)), 1);
+    expect(schedule.ordinalDayAt(DateTime(2026, 12, 8, 12)), 8);
+    expect(schedule.ordinalDayAt(DateTime(2026, 12, 15, 23, 59)), 15);
   });
 
   test('reports the participant phase at every study boundary', () {
