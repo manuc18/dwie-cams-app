@@ -195,6 +195,20 @@ final class StudyEngine {
     return BatteryProgress.fromEvents(_planFor(_now(), period), _events);
   }
 
+  Set<String> get completedBatteryIds {
+    final completed = <String>{};
+    for (var day = 1; day <= 15; day++) {
+      for (final period in EmaPeriod.values) {
+        final plan = _taskSchedule.planForOrdinal(day, period);
+        if (plan.tasks.isNotEmpty &&
+            BatteryProgress.fromEvents(plan, _events).isComplete) {
+          completed.add(plan.id);
+        }
+      }
+    }
+    return Set<String>.unmodifiable(completed);
+  }
+
   Future<String> startTask(TaskKind kind, EmaPeriod period) async {
     _assertInitialized();
     final timestamp = _now();

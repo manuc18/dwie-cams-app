@@ -47,6 +47,20 @@ void main() {
       hasLength(backend.scheduled.length),
     );
     expect(backend.scheduled.length, lessThanOrEqualTo(15 * 4));
+    expect(
+      backend.scheduled.any((item) => item.title == 'Morning tasks'),
+      isTrue,
+    );
+    expect(
+      backend.scheduled.any(
+        (item) => item.when.day == 8 && item.period == EmaPeriod.morning,
+      ),
+      isFalse,
+    );
+    expect(
+      backend.scheduled.firstWhere((item) => item.when.day == 8).body,
+      contains('CBI-S'),
+    );
   });
 
   test('cancels a submitted period and all reminders on completion', () async {
@@ -60,6 +74,7 @@ void main() {
       schedule: schedule,
       snapshot: morningComplete,
       now: SourceTimestamp.parse('2026-12-01T09:00:00+05:30'),
+      completedBatteryIds: const <String>{'day-1-morning'},
     );
     expect(
       backend.scheduled.where(

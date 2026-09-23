@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../study/study_engine.dart';
 import '../study/study_models.dart';
 import '../study/study_schedule.dart';
+import '../study/task_schedule.dart';
 
 final class ScheduledStudyNotification {
   const ScheduledStudyNotification({
@@ -14,6 +15,7 @@ final class ScheduledStudyNotification {
     required this.period,
     required this.title,
     required this.body,
+    required this.payload,
   });
 
   final int id;
@@ -22,6 +24,7 @@ final class ScheduledStudyNotification {
   final EmaPeriod period;
   final String title;
   final String body;
+  final String payload;
 }
 
 abstract interface class StudyNotificationBackend {
@@ -41,6 +44,7 @@ final class EmaNotificationService {
     required StudySchedule schedule,
     required StudySnapshot snapshot,
     required SourceTimestamp now,
+    Set<String> completedBatteryIds = const <String>{},
   }) async {
     if (!_initialized) {
       await _backend.initialize();
@@ -60,8 +64,11 @@ final class EmaNotificationService {
       day = day.add(const Duration(days: 1))
     ) {
       for (final period in EmaPeriod.values) {
-        if (_sameDate(day, now.localCalendarDate) &&
-            snapshot.completedEmaPeriods.contains(period)) {
+        final plan = const StudyTaskSchedule().planForOrdinal(
+          schedule.ordinalDayAt(day),
+          period,
+        );
+        if (plan.tasks.isEmpty || completedBatteryIds.contains(plan.id)) {
           continue;
         }
         for (final reminder in _reminders(day, period)) {
@@ -72,8 +79,9 @@ final class EmaNotificationService {
               when: reminder,
               sourceOffsetMinutes: now.sourceOffsetMinutes,
               period: period,
-              title: '${_periodName(period)} DWIE check-in',
-              body: 'Your short study check-in is ready.',
+              title: '${_periodName(period)} tasks',
+              body: '${plan.tasks.map(_taskName).join(', ')} are ready.',
+              payload: 'battery:${plan.id}',
             ),
           );
         }
@@ -110,13 +118,15 @@ final class EmaNotificationService {
       period.index * 2 +
       slot;
 
-  static bool _sameDate(DateTime first, DateTime second) =>
-      first.year == second.year &&
-      first.month == second.month &&
-      first.day == second.day;
-
   static String _periodName(EmaPeriod period) =>
       period == EmaPeriod.morning ? 'Morning' : 'Evening';
+
+  static String _taskName(TaskKind task) => switch (task) {
+    TaskKind.ema => 'EMA',
+    TaskKind.pvt => 'PVT',
+    TaskKind.flanker => 'Flanker',
+    TaskKind.cbiS => 'CBI-S',
+  };
 }
 
 final class FlutterStudyNotificationBackend
@@ -152,6 +162,7 @@ final class FlutterStudyNotificationBackend
       id: notification.id,
       title: notification.title,
       body: notification.body,
+      payload: notification.payload,
       scheduledDate: tz.TZDateTime.from(utcInstant, tz.UTC),
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(

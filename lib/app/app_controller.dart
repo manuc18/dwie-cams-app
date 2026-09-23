@@ -347,6 +347,7 @@ final class AppController extends ChangeNotifier {
       schedule: activeSchedule,
       snapshot: activeEngine.snapshot,
       now: _now(),
+      completedBatteryIds: activeEngine.completedBatteryIds,
     );
   }
 
