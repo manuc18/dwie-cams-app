@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../storage/secure_key_store.dart';
 import 'app_runtime.dart';
 import 'dwie_app.dart';
 import 'theme.dart';
@@ -76,7 +77,10 @@ final class _AppBootstrapState extends State<AppBootstrap> {
       theme: DwieTheme.light,
       home: _error == null
           ? const _StartupScreen()
-          : _StartupErrorScreen(onRetry: _load),
+          : _StartupErrorScreen(
+              recoveryCode: _recoveryCode(_error!),
+              onRetry: _load,
+            ),
     );
   }
 }
@@ -116,8 +120,12 @@ final class _StartupScreen extends StatelessWidget {
 }
 
 final class _StartupErrorScreen extends StatelessWidget {
-  const _StartupErrorScreen({required this.onRetry});
+  const _StartupErrorScreen({
+    required this.recoveryCode,
+    required this.onRetry,
+  });
 
+  final String recoveryCode;
   final VoidCallback onRetry;
 
   @override
@@ -145,6 +153,8 @@ final class _StartupErrorScreen extends StatelessWidget {
                 'Your saved study data has not been removed. Please try again.',
                 textAlign: TextAlign.center,
               ),
+              const SizedBox(height: 8),
+              Text('Recovery code: $recoveryCode', textAlign: TextAlign.center),
               const SizedBox(height: 24),
               FilledButton(onPressed: onRetry, child: const Text('Retry')),
             ],
@@ -154,3 +164,8 @@ final class _StartupErrorScreen extends StatelessWidget {
     ),
   );
 }
+
+String _recoveryCode(Object error) => switch (error) {
+  DatabaseKeyUnavailableException() => DatabaseKeyUnavailableException.code,
+  _ => 'startup_failed',
+};

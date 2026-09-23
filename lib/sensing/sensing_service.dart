@@ -16,11 +16,13 @@ final class CollectionHealth {
     required this.state,
     this.lastSampleAt,
     this.message,
+    this.code,
   });
 
   final CollectionHealthState state;
   final DateTime? lastSampleAt;
   final String? message;
+  final String? code;
 }
 
 abstract interface class SensingService {

@@ -3,6 +3,30 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Android manifest keeps only the required foreground prerequisites', () {
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+
+    expect(
+      manifest,
+      contains(
+        '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+      ),
+    );
+    expect(
+      manifest,
+      isNot(contains('android.permission.WAKE_LOCK" tools:node="remove"')),
+    );
+    expect(manifest, contains('android:foregroundServiceType="health"'));
+    expect(
+      manifest,
+      isNot(
+        contains('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />'),
+      ),
+    );
+  });
+
   test('distribution stops before Firebase when app ID is missing', () async {
     final result = await Process.run(
       'bash',

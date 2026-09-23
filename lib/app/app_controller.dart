@@ -30,6 +30,7 @@ final class AppController extends ChangeNotifier {
   final EmaNotificationService? _notificationService;
   final String appVersion;
   StreamSubscription<CollectionHealth>? _healthSubscription;
+  Future<void>? _collectionStart;
 
   bool isInitialized = false;
   bool isBusy = false;
@@ -57,9 +58,12 @@ final class AppController extends ChangeNotifier {
       enrollment == null ? null : StudySchedule(enrollment!, protocol);
 
   Future<void> initialize() async {
-    if (isInitialized) {
-      return;
-    }
+    await initializeCore();
+    await initializeBackgroundServices();
+  }
+
+  Future<void> initializeCore() async {
+    if (isInitialized) return;
     await _repository.initialize();
     enrollment = await _repository.loadEnrollment();
     protocol =
@@ -71,19 +75,35 @@ final class AppController extends ChangeNotifier {
     if (enrollment != null) {
       await _createEngine();
     }
-    await refreshPermissions();
-    _healthSubscription = _sensingService.health.listen((
-      CollectionHealth health,
-    ) {
-      collectionHealth = health;
-      notifyListeners();
-    });
+    _healthSubscription ??= _sensingService.health.listen(_onCollectionHealth);
     isInitialized = true;
     notifyListeners();
-    if (enrollment != null && setupComplete && _isStudyActive()) {
-      await _sensingService.start(enrollment!);
+  }
+
+  Future<void> initializeBackgroundServices() async {
+    await _refreshPermissionsSafely();
+    await retryCollection();
+    await _synchronizeNotificationsSafely();
+  }
+
+  Future<void> retryCollection() => _collectionStart ??=
+      _startCollectionSafely().whenComplete(() => _collectionStart = null);
+
+  Future<void> _startCollectionSafely() async {
+    final activeEnrollment = enrollment;
+    if (activeEnrollment == null || !setupComplete || !_isStudyActive()) {
+      return;
     }
-    await _synchronizeNotifications();
+    try {
+      await _sensingService.start(activeEnrollment);
+    } on Object {
+      collectionHealth = const CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        code: 'foreground_service_start_failed',
+        message: 'Background collection could not start. Tap Retry in Status.',
+      );
+      notifyListeners();
+    }
   }
 
   Future<void> enroll({
@@ -137,6 +157,19 @@ final class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _refreshPermissionsSafely() async {
+    try {
+      await refreshPermissions();
+    } on Object {
+      collectionHealth = const CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        code: 'permission_status_unavailable',
+        message: 'Collection permissions could not be checked.',
+      );
+      notifyListeners();
+    }
+  }
+
   Future<void> completeSetup() async {
     final activeEnrollment = enrollment;
     if (activeEnrollment == null || setupComplete) {
@@ -166,9 +199,9 @@ final class AppController extends ChangeNotifier {
       );
       setupComplete = true;
       if (_isStudyActive()) {
-        await _sensingService.start(activeEnrollment);
+        await retryCollection();
       }
-      await _synchronizeNotifications();
+      await _synchronizeNotificationsSafely();
     });
   }
 
@@ -179,7 +212,7 @@ final class AppController extends ChangeNotifier {
     }
     await _runBusy(() async {
       await activeEngine.submitEma(response);
-      await _synchronizeNotifications();
+      await _synchronizeNotificationsSafely();
     });
   }
 
@@ -204,16 +237,16 @@ final class AppController extends ChangeNotifier {
   Future<void> onAppResumed() async {
     final activeEngine = engine;
     if (activeEngine == null) return;
-    await refreshPermissions();
+    await _refreshPermissionsSafely();
     await activeEngine.recordClockContextIfChanged();
     await activeEngine.markMissedEmaWindows();
     await activeEngine.completeIfDue();
     if (_isStudyActive() && setupComplete) {
-      await _sensingService.start(enrollment!);
+      await retryCollection();
     } else if (activeEngine.snapshot.isComplete) {
       await _sensingService.stop();
     }
-    await _synchronizeNotifications();
+    await _synchronizeNotificationsSafely();
     notifyListeners();
   }
 
@@ -264,6 +297,27 @@ final class AppController extends ChangeNotifier {
       snapshot: activeEngine.snapshot,
       now: _now(),
     );
+  }
+
+  Future<void> _synchronizeNotificationsSafely() async {
+    try {
+      await _synchronizeNotifications();
+    } on Object {
+      errorMessage = 'Reminder scheduling needs attention.';
+      notifyListeners();
+    }
+  }
+
+  void _onCollectionHealth(CollectionHealth health) {
+    collectionHealth = health.state == CollectionHealthState.attentionNeeded
+        ? CollectionHealth(
+            state: health.state,
+            lastSampleAt: health.lastSampleAt,
+            code: health.code ?? 'sensing_reported_attention',
+            message: 'Background collection needs attention.',
+          )
+        : health;
+    notifyListeners();
   }
 
   Future<void> _runBusy(Future<void> Function() operation) async {

@@ -13,6 +13,8 @@ import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/test_fixtures.dart';
+
 void main() {
   testWidgets(
     'paints startup feedback before runtime initialization finishes',
@@ -57,6 +59,53 @@ void main() {
     expect(attempts, 2);
     expect(find.text('Your 15-day DWIE study'), findsOneWidget);
   });
+
+  testWidgets('shows a stable recovery code without exposing exception text', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      AppBootstrap(
+        loader: () async => throw const DatabaseKeyUnavailableException(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Recovery code: database_key_unavailable'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Exception'), findsNothing);
+  });
+
+  testWidgets(
+    'shows participant UI while background sensing is still starting',
+    (WidgetTester tester) async {
+      final pendingStart = Completer<void>();
+      final sensing = CountingSensingService(startCompleter: pendingStart);
+      final controller = await enrolledController(sensing: sensing);
+      final keys = MemorySecureKeyStore();
+
+      await tester.pumpWidget(
+        AppBootstrap(
+          loader: () => initializeAppRuntime(
+            controller: controller,
+            researcherAuthenticator: ResearcherAuthenticator(store: keys),
+            exportPassphraseStore: MemoryExportPassphraseStore(),
+            exportService: _NoopExporter(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Baseline · Day -7'), findsOneWidget);
+      expect(sensing.startCalls, 1);
+      expect(pendingStart.isCompleted, isFalse);
+
+      pendingStart.complete();
+      await tester.pump();
+    },
+  );
 }
 
 Future<AppRuntime> _runtime() async {

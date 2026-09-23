@@ -25,13 +25,17 @@ void main() {
 }
 
 Future<AppRuntime> buildAppRuntime() async {
-  const appVersion = '1.1.0';
+  const appVersion = '1.2.0';
   final secureKeys = FlutterSecureKeyStore();
   final documents = await getApplicationDocumentsDirectory();
+  final databaseFile = File(path.join(documents.path, 'dwie-study.db'));
   final repository = EncryptedSqliteRepository(
     databaseFactory: databaseFactory,
-    databasePath: path.join(documents.path, 'dwie-study.db'),
-    databaseKey: await secureKeys.loadOrCreateDatabaseKey(),
+    databasePath: databaseFile.path,
+    databaseKey: await loadDatabaseKeyFor(
+      database: databaseFile,
+      store: secureKeys,
+    ),
   );
   const ids = Uuid();
   final bridge = AndroidStudyBridge();
@@ -51,8 +55,7 @@ Future<AppRuntime> buildAppRuntime() async {
       backend: FlutterStudyNotificationBackend(),
     ),
   );
-  await controller.initialize();
-  return AppRuntime(
+  return initializeAppRuntime(
     controller: controller,
     researcherAuthenticator: ResearcherAuthenticator(store: secureKeys),
     exportPassphraseStore: SecureExportPassphraseStore(secureKeys),
