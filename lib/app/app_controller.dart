@@ -9,6 +9,7 @@ import '../storage/study_repository.dart';
 import '../study/study_engine.dart';
 import '../study/study_models.dart';
 import '../study/study_schedule.dart';
+import '../study/task_schedule.dart';
 
 final class AppController extends ChangeNotifier {
   AppController({
@@ -232,6 +233,29 @@ final class AppController extends ChangeNotifier {
   Future<void> submitCbiS(CbiSResponse response) async {
     await _runBusy(() async => engine?.submitCbiS(response));
   }
+
+  Future<String> startAssessment(TaskKind kind, EmaPeriod period) async =>
+      (await engine?.startTask(kind, period))!;
+
+  Future<void> completeAssessment(
+    TaskKind kind,
+    EmaPeriod period, {
+    required String attemptId,
+    required Map<String, Object?> payload,
+  }) async => engine?.completeTask(
+    kind,
+    period,
+    attemptId: attemptId,
+    payload: payload,
+  );
+
+  Future<void> abortAssessment(
+    TaskKind kind,
+    EmaPeriod period, {
+    required String attemptId,
+    required String reason,
+  }) async =>
+      engine?.abortTask(kind, period, attemptId: attemptId, reason: reason);
 
   Future<void> startLabSession() async {
     final activeEngine = engine;
