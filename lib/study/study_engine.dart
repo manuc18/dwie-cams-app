@@ -1,4 +1,6 @@
 import '../storage/study_repository.dart';
+import 'cbi_s_instrument.dart';
+import 'cbi_s_scoring.dart';
 import 'ema_instrument.dart';
 import 'study_models.dart';
 import 'study_schedule.dart';
@@ -115,16 +117,77 @@ final class StudyEngine {
     final plan = _planFor(_now(), period);
     for (final event in _events.reversed) {
       if (event.type == EventType.emaSubmitted &&
-          event.payload['plan_id'] == plan.id)
+          event.payload['plan_id'] == plan.id) {
         return <String, int>{};
+      }
       if (event.type == EventType.questionnaireDraftSaved &&
           event.payload['plan_id'] == plan.id) {
         final raw = event.payload['responses'];
-        if (raw is Map<Object?, Object?>)
+        if (raw is Map<Object?, Object?>) {
           return raw.map((key, value) => MapEntry(key as String, value as int));
+        }
       }
     }
     return <String, int>{};
+  }
+
+  Future<void> saveCbiSDraft(Map<int, int> responses) async {
+    final timestamp = _now();
+    final plan = _planFor(timestamp, EmaPeriod.evening);
+    await _append(
+      EventType.questionnaireDraftSaved,
+      timestamp,
+      <String, Object?>{
+        ..._taskContext(plan, TaskKind.cbiS),
+        'instrument_version': CbiSInstrument.instrumentVersion,
+        'responses': {
+          for (final entry in responses.entries)
+            entry.key.toString(): entry.value,
+        },
+      },
+    );
+  }
+
+  Map<int, int> latestCbiSDraft() {
+    final plan = _planFor(_now(), EmaPeriod.evening);
+    for (final event in _events.reversed) {
+      if (event.payload['plan_id'] != plan.id ||
+          event.payload['task_kind'] != TaskKind.cbiS.name) {
+        continue;
+      }
+      if (event.type == EventType.cbiSSubmitted) {
+        return <int, int>{};
+      }
+      if (event.type == EventType.questionnaireDraftSaved) {
+        final raw = event.payload['responses'];
+        if (raw is Map<Object?, Object?>) {
+          return raw.map(
+            (key, value) => MapEntry(int.parse(key as String), value as int),
+          );
+        }
+      }
+    }
+    return <int, int>{};
+  }
+
+  Future<void> submitCbiS(CbiSResponse response) async {
+    final timestamp = _now();
+    final plan = _planFor(timestamp, EmaPeriod.evening);
+    _validateTaskWindow(plan, timestamp);
+    if (!BatteryProgress.fromEvents(plan, _events).canStart(TaskKind.cbiS)) {
+      throw InvalidTaskOrderException(TaskKind.cbiS);
+    }
+    final scores = CbiSScorer.score(response.responses);
+    await _append(EventType.cbiSSubmitted, timestamp, <String, Object?>{
+      ..._taskContext(plan, TaskKind.cbiS),
+      'instrument_version': CbiSInstrument.instrumentVersion,
+      'scoring_version': CbiSScorer.scoringVersion,
+      'responses': {
+        for (final entry in response.responses.entries)
+          entry.key.toString(): entry.value,
+      },
+      'scores': scores.toJson(),
+    });
   }
 
   BatteryProgress batteryProgress(EmaPeriod period) {

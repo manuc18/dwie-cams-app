@@ -18,26 +18,33 @@ final class DiscreteResponseSlider extends StatelessWidget {
       children: <Widget>[
         Text(
           selected == null
-              ? 'Move the slider to choose 1–7'
+              ? 'Move the slider to choose ${scale.values.first}–${scale.values.last}'
               : '$selected · ${scale.labelFor(selected)}',
           key: const Key('selected-response'),
           textAlign: TextAlign.center,
         ),
         Slider(
           key: const Key('response-slider'),
-          min: 1,
-          max: 7,
-          divisions: 6,
-          value: (selected ?? 1).toDouble(),
+          min: scale.values.first.toDouble(),
+          max: scale.values.last.toDouble(),
+          divisions: scale.values.length - 1,
+          value: (selected ?? scale.values.first).toDouble(),
           label: selected?.toString(),
           onChanged: (next) => onChanged(next.round()),
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            Flexible(child: Text('1  ${scale.labelFor(1)}')),
             Flexible(
-              child: Text('7  ${scale.labelFor(7)}', textAlign: TextAlign.end),
+              child: Text(
+                '${scale.values.first}  ${scale.labelFor(scale.values.first)}',
+              ),
+            ),
+            Flexible(
+              child: Text(
+                '${scale.values.last}  ${scale.labelFor(scale.values.last)}',
+                textAlign: TextAlign.end,
+              ),
             ),
           ],
         ),

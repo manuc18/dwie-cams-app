@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../notifications/ema_notification_service.dart';
+import '../study/cbi_s_instrument.dart';
 import '../sensing/sensing_service.dart';
 import '../storage/study_repository.dart';
 import '../study/study_engine.dart';
@@ -222,6 +223,15 @@ final class AppController extends ChangeNotifier {
 
   Map<String, int> latestEmaDraft(EmaPeriod period) =>
       engine?.latestQuestionnaireDraft(period) ?? <String, int>{};
+
+  Future<void> saveCbiSDraft(Map<int, int> responses) async =>
+      engine?.saveCbiSDraft(responses);
+
+  Map<int, int> latestCbiSDraft() => engine?.latestCbiSDraft() ?? <int, int>{};
+
+  Future<void> submitCbiS(CbiSResponse response) async {
+    await _runBusy(() async => engine?.submitCbiS(response));
+  }
 
   Future<void> startLabSession() async {
     final activeEngine = engine;
