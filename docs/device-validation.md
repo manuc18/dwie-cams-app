@@ -1,8 +1,8 @@
 # DWIE Phase 1 device validation
 
-Validation date: 14 September 2026
+Validation date: 23 September 2026
 
-Application source commit: `ad90427`
+Application source: DWIE Study `1.2.0+3` release candidate
 
 Sample data only: `DWIE-P001` / emulator fixtures
 
@@ -12,14 +12,15 @@ Sample data only: `DWIE-P001` / emulator fixtures
 |---|---|---|
 | Dart formatting | Pass | `dart format --output=none --set-exit-if-changed` |
 | Static analysis | Pass | `flutter analyze` reports no issues |
-| Host behavior suite | Pass | 53 tests; includes schedule, encryption, engine, minimization, UI, auth, readable export, reminders, startup, restart recovery, and visual layout |
+| Host behavior suite | Pass | 80 tests; includes the exact 15-day battery matrix, 1–7 EMA, PVT, Flanker, CBI-S, encryption, minimization, UI, authentication, readable export, reminders, startup, and restart recovery |
 | Compact UI layout | Pass | 360×640 Today golden renders without framework/overflow exceptions |
 | Android recovery integration | Pass | Enrollment, EMA state, and collection intent recovered after restart on the `small_phone` ARM64 emulator |
 | Controller sensing lifecycle integration | Pass | Active collection resumed idempotently and stopped during disposal on the emulator |
-| Signed universal release build | Pass | `DWIE-Study-1.1.0-build-2.apk`, package `org.dwie.research.dwie_cams_app`, version code `2`, version name `1.1.0` |
+| Signed universal release build | Pass | Package `org.dwie.research.dwie_cams_app`, version code `3`, version name `1.2.0` |
 | APK signature | Pass | One 3072-bit RSA signer; APK Signature Scheme v2; certificate SHA-256 `49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee` |
-| APK SHA-256 | Pass | `622d606f74315bf6fe2e4c5500f3f880cd9d6ef624c4eb36532041a1a7bf421e` |
-| Release install and launch | Pass | Exact signed artifact installed, process remained alive, `MainActivity` was top-resumed, and onboarding was visually inspected |
+| APK SHA-256 | Pass | `ede3ffa732b275b80c580b40c1b0153782f5b86199bc5c1b3b3eec6b0142621f` |
+| Signed upgrade install | Pass (emulator) | Installed 1.1.0+2, then installed 1.2.0+3 with `adb install -r`; Android retained the original first-install time and reported the newer update time |
+| Cold and icon launch | Pass (emulator) | Android 16/API 36 `sdk gphone64 arm64`; force-stop plus launcher intent started `.MainActivity`, made it top-resumed, and left the process alive |
 | Physical Android CAMS lifecycle | Not run | A real study phone was not attached; OEM background behavior and actual sensor output remain device-validation tasks |
 
 The generated visual fixture is stored at `test/visual/goldens/participant_today_360x640.png`. Flutter’s test font renders glyph blocks in the golden; the test is used for layout geometry and overflow detection, not typography approval.
@@ -45,10 +46,14 @@ Run this matrix on every supported manufacturer/model before participant deploym
 | Process restart | Force-stop/reopen during baseline | Enrollment and submitted EMA recover without duplicates | Pending device |
 | Device reboot | Reboot, then open app once | State recovers and reminders are rebuilt | Pending device |
 | EMA windows | Exercise morning/evening and an elapsed window | Open/closed/completed behavior matches protocol | Pending device |
+| PVT interruption | Leave during practice and scored blocks | Attempt is marked aborted; task restarts from practice | Pending device |
+| Flanker schedule/interruption | Test evenings on days 2, 5, 9, and 12 and leave mid-task | Fixed EMA → Flanker → PVT order; interrupted Flanker restarts | Pending device |
+| CBI-S schedule/draft | Test evenings on days 1, 4, 8, and 11 and leave mid-questionnaire | Day 8 contains only CBI-S; other scheduled batteries retain order; draft resumes | Pending device |
+| Sensing failure isolation | Disable required access and reopen app | Assessments remain available; Status shows safe setup/retry guidance | Pending device |
 | Lab markers | On Day 0 start, end, and attempt repeats | Ordered single-use markers only | Pending device |
 | Accessibility | TalkBack plus 1.5× font size | Logical labels/order; no clipped actions | Pending device |
 | PIN lockout | Enter five incorrect PINs | Five-minute lockout | Pending device |
-| Export | Export, share, verify correct/wrong passwords | Checksums pass; wrong password rejected | Pending device |
+| Export | Export, share, verify correct/wrong passwords | Checksums pass; wrong password rejected; all EMA/PVT/Flanker/CBI-S/attempt CSV files open in a spreadsheet tool | Pending device |
 | Archive/reset | Confirm ID and PIN | Encrypted archive preserved; onboarding returns | Pending device |
 | Storage pressure | Test with low disk space | Error is visible; existing encrypted data remains intact | Pending device |
 

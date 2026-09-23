@@ -64,8 +64,8 @@ apksigner verify --verbose --print-certs \
 aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 ```
 
-The package must be `org.dwie.research.dwie_cams_app`, the version must be
-`1.1.0` (code `2`), and the label must be `DWIE Study`.
+For this release, the package must be `org.dwie.research.dwie_cams_app`, the
+version must be `1.2.0` (code `3`), and the label must be `DWIE Study`.
 
 The locally verified Phase 1 certificate SHA-256 fingerprint is
 `49:C1:2D:9C:0C:56:56:28:A4:44:52:FF:75:D4:78:05:2F:53:79:F9:27:5F:4A:E8:AF:30:FC:01:A0:70:68:EE`.
@@ -113,10 +113,18 @@ all inputs before contacting Firebase and never prints signing secrets.
 4. For a new study build, increment the version in `pubspec.yaml`, sign with
    the same permanent keystore, and distribute it to the same group. Android
    then offers an update rather than a separate or incompatible installation.
+5. The participant opens the installed app from the **DWIE Study** icon. The
+   Firebase download page is used only to install an offered update, not to
+   start each daily task session.
 
 If a debug-signed app is already installed, first export any required study
 data. The debug copy must then be uninstalled before the first production-
 signed installation because Android will not update across signing identities.
+
+Before publishing an update, install it with `adb install -r` on a validation
+phone that already contains the previous production-signed version. Confirm
+that enrollment, encrypted records, drafts, and completed tasks remain present.
+Never lower or reuse a version code for a different APK.
 
 ## Release record
 

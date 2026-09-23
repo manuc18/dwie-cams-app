@@ -83,6 +83,22 @@ void main() {
             'charging_state': 'charging',
           },
         ),
+        StudyEvent.create(
+          id: 'pvt-start-1',
+          enrollment: enrollment,
+          type: EventType.taskStarted,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:04:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{
+            'plan_id': 'day-1-morning',
+            'task_kind': 'pvt',
+            'attempt_id': 'pvt-attempt-1',
+            'ordinal_day': 1,
+            'relative_day': -7,
+            'period': 'morning',
+            'instrument_version': 'pvt-b-v1',
+          },
+        ),
       ],
     );
   });
@@ -153,6 +169,21 @@ void main() {
     final sensingCsv = utf8.decode(verified.files['tables/sensing.csv']!);
     expect(sensingCsv, contains('"battery-1"'));
     expect(sensingCsv, contains('"level_percent","82","percent"'));
+    final taskAttemptsCsv = utf8.decode(
+      verified.files['tables/task_attempts.csv']!,
+    );
+    expect(
+      taskAttemptsCsv,
+      startsWith(
+        '"event_id","participant_id","deployment_id","battery_id","task_kind","attempt_id","ordinal_day","relative_day","period","source_timestamp","utc_timestamp","source_offset_minutes","schema_version","instrument_version","scoring_version","event_type","payload_json"',
+      ),
+    );
+    expect(
+      taskAttemptsCsv,
+      contains(
+        '"pvt-start-1","DWIE-P001","deployment-1","day-1-morning","pvt","pvt-attempt-1","1","-7","morning"',
+      ),
+    );
   });
 
   test('distinguishes wrong passwords and corrupted ciphertext', () async {

@@ -51,7 +51,10 @@ void main() {
   ) async {
     await tester.pumpWidget(DwieApp(controller: controller));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Start check-in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Start tasks'));
+    await tester.pumpAndSettle();
+    expect(find.text('Complete in order'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Start'));
     await tester.pumpAndSettle();
 
     expect(find.text('Question 1 of 5'), findsOneWidget);
@@ -87,7 +90,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Submit check-in'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Morning completed'), findsOneWidget);
+    expect(find.text('EMA check-in'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Reaction-time task (PVT)'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Continue'), findsOneWidget);
     expect(await repository.events(type: EventType.emaSubmitted), hasLength(1));
   });
 

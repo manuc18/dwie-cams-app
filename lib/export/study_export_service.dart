@@ -331,10 +331,7 @@ final class StudyExportService implements StudyExporter {
       _sessionCsv(snapshot.events, EventType.cbiSSubmitted),
     );
     files['tables/task_attempts.csv'] = utf8.encode(
-      _eventCsv(snapshot.events, <EventType>{
-        EventType.taskStarted,
-        EventType.taskAborted,
-      }),
+      _taskAttemptsCsv(snapshot.events),
     );
     files['data_dictionary.csv'] = utf8.encode(_dataDictionaryCsv());
     return files;
@@ -479,7 +476,10 @@ final class StudyExportService implements StudyExporter {
 
   static List<Object?> _assessmentBase(StudyEvent event) => <Object?>[
     event.id,
+    event.participantId,
     event.deploymentId,
+    event.payload['plan_id'],
+    event.payload['task_kind'],
     event.payload['attempt_id'],
     event.payload['ordinal_day'] ?? event.studyDay + 8,
     event.payload['relative_day'] ?? event.studyDay,
@@ -494,7 +494,10 @@ final class StudyExportService implements StudyExporter {
 
   static const List<String> _assessmentHeader = <String>[
     'event_id',
+    'participant_id',
     'deployment_id',
+    'battery_id',
+    'task_kind',
     'attempt_id',
     'ordinal_day',
     'relative_day',
@@ -570,6 +573,30 @@ final class StudyExportService implements StudyExporter {
           ].map(_csv).join(','),
         );
       }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _taskAttemptsCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._assessmentHeader,
+        'event_type',
+        'payload_json',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) =>
+          event.type == EventType.taskStarted ||
+          event.type == EventType.taskAborted,
+    )) {
+      rows.add(
+        <Object?>[
+          ..._assessmentBase(event),
+          event.type.name,
+          _canonicalJson(event.payload),
+        ].map(_csv).join(','),
+      );
     }
     return '${rows.join('\n')}\n';
   }

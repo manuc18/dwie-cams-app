@@ -11,7 +11,8 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.1.0+2 uses a permanent release-signing workflow and Firebase App Distribution tooling.
+- Version 1.2.0+3 adds the fixed assessment battery, readable cognitive/CBI-S exports, and recoverable background collection startup.
+- Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
 See [Device validation](docs/device-validation.md) for the detailed validation matrix.
@@ -20,10 +21,13 @@ See [Device validation](docs/device-validation.md) for the detailed validation m
 
 - Researcher-assisted enrollment with a pseudonymous ID such as `DWIE-P001`.
 - Seven baseline days, Day 0 laboratory visit, and seven follow-up days.
-- Morning EMA window from 07:00 to 11:00.
-- Evening EMA window from 18:00 to 22:00.
+- Morning task window from 07:00 to 11:00.
+- Evening task window from 18:00 to 22:00.
 - Five required morning questions covering current mental fatigue, current stress, emotional drain, previous-night sleep, and capability for today's demands.
 - Five required evening questions covering daily mental demand, daily stress, current mental fatigue, emotional drain, and detachment from work or study.
+- A three-minute psychomotor vigilance task (PVT) after EMA in every morning and evening non-laboratory battery.
+- A three-minute arrow Flanker task in the evening on ordinal study days 2, 5, 9, and 12.
+- The 25-item student Copenhagen Burnout Inventory (CBI-S) in the evening on ordinal days 1, 4, 8, and 11.
 - Ordered, single-use laboratory start and end markers on Day 0.
 - Screen state, broad app-use category and duration, steps or activity, battery, charging, connectivity, and collection-health measurements.
 - Local reminders and recovery after the app process restarts.
@@ -152,20 +156,35 @@ Keep the phone unlocked during the first installation and permission setup.
 4. Keep protocol version `1.0` and choose today's date as the lab date to demonstrate Day 0 controls.
 5. Review the calculated 15-day study period and finish enrollment.
 6. Work through the Android access cards. A denied permission is recorded as a coverage gap and does not disable unrelated collection.
-7. Open **Today** to show the current phase, collection health, EMA status, and Day 0 laboratory markers.
+7. Open **Today** to show the current phase, collection health, ordered task batteries, and Day 0 laboratory markers.
 8. Open **Study status**, **My data**, and **Help** from the participant navigation.
 9. Open **Help → Researcher access** and create a six-digit researcher PIN.
 10. Set the study export passphrase once, then create and share an encrypted export.
 11. On the research computer, verify and extract the export into readable CSV files using the bundled reader.
 
-EMA submission is available only inside its configured morning or evening time window. Lab start and end markers are available only on Day 0.
+Task batteries are available only inside their configured morning or evening window. Lab start and end markers are available only on Day 0.
+
+## Fifteen-day participant schedule
+
+Ordinal day 1 is seven days before the laboratory visit, day 8 is the laboratory day, and day 15 is seven days after it. Tasks must be completed in the order shown by the app; participants cannot choose the order because a fixed order reduces avoidable protocol variation.
+
+| Days | Morning | Evening | Expected active time |
+|---|---|---|---|
+| 1, 4, 11 | EMA → PVT | EMA → PVT → CBI-S | about 5 min morning; 9–12 min evening |
+| 2, 5, 9, 12 | EMA → PVT | EMA → Flanker → PVT | about 5 min morning; 8–10 min evening |
+| 3, 6, 7, 10, 13, 14, 15 | EMA → PVT | EMA → PVT | about 5 min per window |
+| 8 (laboratory day) | No morning battery | CBI-S only | about 4–7 min |
+
+EMA and CBI-S save encrypted drafts and resume at the first unanswered item. PVT and Flanker use reaction-time timing, so leaving, closing, or interrupting either task records the attempt as aborted; the participant starts that task again from the beginning. A completed task cannot be submitted twice.
+
+EMA uses a seven-point anchored scale and begins with no response selected. PVT uses a 10-second practice followed by a three-minute scored block. Flanker uses 10 practice trials followed by a three-minute scored block. CBI-S uses the supplied 25 student items on a five-point Never-to-Always scale. The primary CBI-S score uses the refined 23-item definition (items 10 and 22 excluded); an explicitly labelled exploratory 25-item score reverse-scores item 10. Neither score is presented to participants as a diagnosis.
 
 ## Android permissions and setup
 
 - **Notifications:** used for local EMA reminders.
 - **Physical activity:** used for step and movement context; location is not requested.
 - **Usage access:** granted from Android Settings and used to derive broad app-use category and duration. Package names and labels are discarded before storage.
-- **Battery optimization:** participants should exempt the app where the manufacturer permits it. Android behavior varies by device model.
+- **Battery optimization:** the setup card opens the manufacturer's Android settings so the participant can allow background activity. The app does not request Android's broad ignore-optimization permission.
 - **Foreground service:** supports active study collection and collection-health reporting.
 
 The manifest deliberately removes transitive Bluetooth, beacon, Wi-Fi identifier, coarse-location, package-deletion, and location-foreground-service components that are outside the Phase 1 protocol.
@@ -237,7 +256,7 @@ For controlled manual installation, transfer the APK to the phone, open it from 
 1. Complete formal consent with the study team outside the application.
 2. Enroll using the assigned pseudonymous participant ID, approved lab date, and protocol version.
 3. Complete the guided Android access setup.
-4. Open **Today** during the morning and evening EMA windows.
+4. Open **Today** during both task windows and complete the tasks in the displayed order.
 5. Leave collection enabled during the 15-day protocol.
 6. Open the app once after every phone restart.
 7. Contact the study team if **Study status** reports a persistent collection gap.
@@ -260,7 +279,7 @@ dart run tool/dwie_export_reader.dart \
   --output /path/to/DWIE_P001_export
 ```
 
-8. Open `tables/ema.csv`, `tables/sensing.csv`, or the grouped NDJSON files in the verified output folder.
+8. Open the analysis-ready CSV files in `tables/`, including `ema.csv`, `sensing.csv`, `pvt_sessions.csv`, `pvt_trials.csv`, `flanker_sessions.csv`, `flanker_trials.csv`, `cbi_s_responses.csv`, `cbi_s_scores.csv`, and `task_attempts.csv`.
 9. Verify receipt before performing archive and reset.
 10. Archive and reset only after confirming the participant ID and re-entering the researcher PIN.
 
@@ -273,7 +292,7 @@ Five failed PIN attempts lock researcher access for five minutes. Reset preserve
 - Events are append-only and study state is reconstructed from encrypted metadata and events.
 - `.dwie` exports use AES-256-GCM encryption.
 - PBKDF2-HMAC-SHA256 derives the export key from a password using a random salt and 310,000 iterations.
-- The encrypted archive contains a manifest, SHA-256 checksums, grouped NDJSON event files, normalized `ema.csv` and `sensing.csv` tables, and a data dictionary.
+- The encrypted archive contains a manifest, SHA-256 checksums, versioned grouped NDJSON events, normalized EMA/sensing/assessment CSV tables, and a data dictionary.
 - The reader authenticates and verifies every checksum before writing plaintext. Successful extraction is atomic; failed verification leaves no partial dataset.
 
 Never commit `.dwie` exports, participant data, passwords, signing keys, or credentials to GitHub.
@@ -338,6 +357,10 @@ CAMS brings a beacon plugin transitively, but Bluetooth and beacon sensing are i
 ### Reminders after a phone restart
 
 The manifest intentionally omits boot-completed access. Ask the participant to open the app once after every reboot so reminders and sensing intent are reconstructed.
+
+### The app says collection needs attention
+
+Assessments and saved responses remain available. Open **Status** and use **Review setup** for Android permissions/battery settings or **Retry collection** for a stopped foreground service. The app shows stable participant-safe guidance rather than system exception text. If retry fails repeatedly, record the displayed recovery category and phone model for the study team.
 
 ## Known deployment constraints
 

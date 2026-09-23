@@ -3,6 +3,17 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('runtime app version matches pubspec release version name', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final mainSource = File('lib/main.dart').readAsStringSync();
+    final version = RegExp(
+      r'^version:\s*([^+\s]+)\+\d+\s*$',
+      multiLine: true,
+    ).firstMatch(pubspec)!.group(1);
+
+    expect(mainSource, contains("const appVersion = '$version';"));
+  });
+
   test('Android manifest keeps only the required foreground prerequisites', () {
     final manifest = File(
       'android/app/src/main/AndroidManifest.xml',
