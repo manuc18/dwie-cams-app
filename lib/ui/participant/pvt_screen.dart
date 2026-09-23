@@ -28,8 +28,12 @@ final class _PvtScreenState extends State<PvtScreen>
   final _random = Random();
   final _trials = <PvtTrial>[];
   Timer? _timer;
+  Timer? _phaseTimer;
   Stopwatch? _targetWatch;
+  final Stopwatch _sessionWatch = Stopwatch();
   String? _attemptId;
+  int? _plannedDelayMs;
+  int? _targetOnsetMonotonicMs;
   bool _practice = true, _target = false, _finished = false;
   String _feedback = 'Tap only when the circle appears';
   @override
@@ -49,13 +53,23 @@ final class _PvtScreenState extends State<PvtScreen>
       TaskKind.pvt,
       widget.period,
     );
+    _sessionWatch.start();
     _schedule();
-    Timer(widget.protocol.practiceDuration, () {
-      if (!mounted) return;
-      _trials.clear();
-      setState(() => _practice = false);
-      Timer(widget.protocol.scoredDuration, _complete);
+    _phaseTimer = Timer(widget.protocol.practiceDuration, _beginScoredBlock);
+  }
+
+  void _beginScoredBlock() {
+    if (!mounted || _finished) return;
+    _timer?.cancel();
+    _targetWatch?.stop();
+    _trials.clear();
+    setState(() {
+      _practice = false;
+      _target = false;
+      _feedback = 'Tap only when the circle appears';
     });
+    _schedule();
+    _phaseTimer = Timer(widget.protocol.scoredDuration, _complete);
   }
 
   void _schedule() {
@@ -67,8 +81,11 @@ final class _PvtScreenState extends State<PvtScreen>
               widget.protocol.minimumDelay.inMilliseconds +
               1,
         );
+    _plannedDelayMs = delay;
+    _targetOnsetMonotonicMs = null;
     _timer = Timer(Duration(milliseconds: delay), () {
       if (!mounted || _finished) return;
+      _targetOnsetMonotonicMs = _sessionWatch.elapsedMilliseconds;
       _targetWatch = Stopwatch()..start();
       setState(() {
         _target = true;
@@ -76,8 +93,7 @@ final class _PvtScreenState extends State<PvtScreen>
       });
       _timer = Timer(
         widget.protocol.responseTimeout,
-        () =>
-            _record(const PvtTrial(classification: PvtClassification.omission)),
+        () => _record(_trial(PvtClassification.omission)),
       );
     });
   }
@@ -85,15 +101,23 @@ final class _PvtScreenState extends State<PvtScreen>
   void _tap() {
     if (_finished) return;
     if (!_target) {
-      _record(const PvtTrial(classification: PvtClassification.falseStart));
+      _record(_trial(PvtClassification.falseStart));
       return;
     }
     final ms = _targetWatch!.elapsedMilliseconds;
-    _record(
-      PvtTrial(
-        responseMs: ms,
-        classification: PvtClassifier.classify(responseMs: ms),
-      ),
+    _record(_trial(PvtClassifier.classify(responseMs: ms), responseMs: ms));
+  }
+
+  PvtTrial _trial(PvtClassification classification, {int? responseMs}) {
+    final timestamp = widget.controller.currentTimestamp;
+    return PvtTrial(
+      responseMs: responseMs,
+      classification: classification,
+      delayMs: _plannedDelayMs,
+      targetOnsetMonotonicMs: _targetOnsetMonotonicMs,
+      sourceTimestamp: timestamp.sourceIso8601,
+      utcTimestamp: timestamp.utcTimestamp.toIso8601String(),
+      sourceOffsetMinutes: timestamp.sourceOffsetMinutes,
     );
   }
 
@@ -108,13 +132,17 @@ final class _PvtScreenState extends State<PvtScreen>
           ? trial.classification.name
           : '${trial.responseMs} ms';
     });
-    _timer = Timer(const Duration(milliseconds: 700), _schedule);
+    final feedback = trial.classification == PvtClassification.falseStart
+        ? widget.protocol.falseStartFeedback
+        : widget.protocol.responseFeedback;
+    _timer = Timer(feedback, _schedule);
   }
 
   Future<void> _complete() async {
     if (_finished || _attemptId == null) return;
     _finished = true;
     _timer?.cancel();
+    _phaseTimer?.cancel();
     final result = PvtSessionResult(_trials);
     await widget.controller.completeAssessment(
       TaskKind.pvt,
@@ -136,6 +164,7 @@ final class _PvtScreenState extends State<PvtScreen>
     if (_finished || _attemptId == null) return;
     _finished = true;
     _timer?.cancel();
+    _phaseTimer?.cancel();
     await widget.controller.abortAssessment(
       TaskKind.pvt,
       widget.period,
@@ -159,6 +188,7 @@ final class _PvtScreenState extends State<PvtScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _phaseTimer?.cancel();
     if (!_finished) unawaited(_abort('screen_closed'));
     super.dispose();
   }

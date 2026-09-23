@@ -18,7 +18,9 @@ void main() {
     );
     await controller.initializeCore();
     await tester.pumpWidget(
-      MaterialApp(home: CbiSScreen(controller: controller)),
+      MaterialApp(
+        home: CbiSScreen(controller: controller, startAttempt: false),
+      ),
     );
     expect(find.text('Question 1 of 25'), findsOneWidget);
     expect(find.text('Move the slider to choose 1–7'), findsNothing);

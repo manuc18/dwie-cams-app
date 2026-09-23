@@ -313,13 +313,13 @@ final class StudyExportService implements StudyExporter {
     );
     files['tables/sensing.csv'] = utf8.encode(_sensingCsv(snapshot.events));
     files['tables/pvt_sessions.csv'] = utf8.encode(
-      _sessionCsv(snapshot.events, EventType.pvtCompleted),
+      _pvtSessionsCsv(snapshot.events),
     );
     files['tables/pvt_trials.csv'] = utf8.encode(
       _trialCsv(snapshot.events, EventType.pvtCompleted),
     );
     files['tables/flanker_sessions.csv'] = utf8.encode(
-      _sessionCsv(snapshot.events, EventType.flankerCompleted),
+      _flankerSessionsCsv(snapshot.events),
     );
     files['tables/flanker_trials.csv'] = utf8.encode(
       _trialCsv(snapshot.events, EventType.flankerCompleted),
@@ -328,7 +328,7 @@ final class StudyExportService implements StudyExporter {
       _cbiResponsesCsv(snapshot.events),
     );
     files['tables/cbi_s_scores.csv'] = utf8.encode(
-      _sessionCsv(snapshot.events, EventType.cbiSSubmitted),
+      _cbiScoresCsv(snapshot.events),
     );
     files['tables/task_attempts.csv'] = utf8.encode(
       _taskAttemptsCsv(snapshot.events),
@@ -358,14 +358,13 @@ final class StudyExportService implements StudyExporter {
   static String _emaCsv(List<StudyEvent> events) {
     final rows = <String>[
       <String>[
-        'event_id',
-        'study_day',
-        'period',
-        'schema_version',
+        ..._assessmentHeader,
         'question_id',
         'question_text',
         'score',
-        'source_timestamp',
+        'response_anchor',
+        'scale_min',
+        'scale_max',
       ].map(_csv).join(','),
     ];
     for (final event in events.where(
@@ -375,14 +374,13 @@ final class StudyExportService implements StudyExporter {
       for (final answer in answers) {
         rows.add(
           <Object?>[
-            event.id,
-            event.studyDay,
-            event.payload['period'],
-            event.schemaVersion,
+            ..._assessmentBase(event),
             answer.id,
             answer.question,
             answer.score,
-            event.sourceTime.sourceIso8601,
+            answer.anchor,
+            event.schemaVersion >= 3 ? 1 : 0,
+            event.schemaVersion >= 3 ? 7 : 10,
           ].map(_csv).join(','),
         );
       }
@@ -410,6 +408,11 @@ final class StudyExportService implements StudyExporter {
               question.id,
               question.prompt,
               (scores[question.id]! as num).toInt(),
+              event.schemaVersion >= 3
+                  ? question.scale.labelFor(
+                      (scores[question.id]! as num).toInt(),
+                    )
+                  : '',
             ),
           )
           .toList(growable: false);
@@ -427,6 +430,7 @@ final class StudyExportService implements StudyExporter {
             entry.key,
             entry.value,
             (event.payload[entry.key]! as num).toInt(),
+            '',
           ),
         )
         .toList(growable: false);
@@ -488,7 +492,10 @@ final class StudyExportService implements StudyExporter {
     event.sourceTime.utcTimestamp.toIso8601String(),
     event.sourceTime.sourceOffsetMinutes,
     event.schemaVersion,
-    event.payload['instrument_version'],
+    event.payload['instrument_version'] ??
+        (event.type == EventType.emaSubmitted
+            ? 'ema-v${event.schemaVersion}'
+            : null),
     event.payload['summary_version'] ?? event.payload['scoring_version'],
   ];
 
@@ -510,42 +517,58 @@ final class StudyExportService implements StudyExporter {
     'scoring_version',
   ];
 
-  static String _sessionCsv(List<StudyEvent> events, EventType type) {
-    final rows = <String>[
-      <String>[..._assessmentHeader, 'summary_json'].map(_csv).join(','),
-    ];
-    for (final event in events.where((event) => event.type == type)) {
-      rows.add(
-        <Object?>[
-          ..._assessmentBase(event),
-          _canonicalJson(
-            event.payload['summary'] ??
-                event.payload['scores'] ??
-                <String, Object?>{},
-          ),
-        ].map(_csv).join(','),
-      );
-    }
-    return '${rows.join('\n')}\n';
-  }
-
   static String _trialCsv(List<StudyEvent> events, EventType type) {
+    final pvt = type == EventType.pvtCompleted;
     final rows = <String>[
       <String>[
         ..._assessmentHeader,
         'trial_index',
-        'trial_json',
+        if (pvt) ...<String>[
+          'planned_delay_ms',
+          'target_onset_monotonic_ms',
+          'response_ms',
+          'classification',
+        ] else ...<String>[
+          'condition',
+          'target_direction',
+          'flanker_direction',
+          'stimulus_onset_monotonic_ms',
+          'response_ms',
+          'correct',
+          'omitted',
+        ],
+        'trial_source_timestamp',
+        'trial_utc_timestamp',
+        'trial_source_offset_minutes',
       ].map(_csv).join(','),
     ];
     for (final event in events.where((event) => event.type == type)) {
       final trials = event.payload['trials'];
       if (trials is! List<Object?>) continue;
       for (var index = 0; index < trials.length; index++) {
+        final trial = (trials[index]! as Map<Object?, Object?>)
+            .cast<String, Object?>();
         rows.add(
           <Object?>[
             ..._assessmentBase(event),
             index + 1,
-            _canonicalJson(trials[index]),
+            if (pvt) ...<Object?>[
+              trial['delay_ms'],
+              trial['target_onset_monotonic_ms'],
+              trial['response_ms'],
+              trial['classification'],
+            ] else ...<Object?>[
+              trial['condition'],
+              trial['direction'],
+              trial['flanker_direction'],
+              trial['stimulus_onset_monotonic_ms'],
+              trial['response_ms'],
+              trial['correct'],
+              trial['omitted'],
+            ],
+            trial['source_timestamp'],
+            trial['utc_timestamp'],
+            trial['source_offset_minutes'],
           ].map(_csv).join(','),
         );
       }
@@ -573,6 +596,91 @@ final class StudyExportService implements StudyExporter {
           ].map(_csv).join(','),
         );
       }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _pvtSessionsCsv(List<StudyEvent> events) => _summaryCsv(
+    events,
+    type: EventType.pvtCompleted,
+    extraColumns: const <String>['lapse_threshold_ms'],
+    summaryColumns: const <String>[
+      'trial_count',
+      'valid_response_count',
+      'mean_response_ms',
+      'median_response_ms',
+      'standard_deviation_ms',
+      'reciprocal_speed',
+      'fastest_10_percent_mean_ms',
+      'slowest_10_percent_mean_ms',
+      'lapse_count',
+      'lapse_rate',
+      'false_start_count',
+      'omission_count',
+    ],
+  );
+
+  static String _flankerSessionsCsv(List<StudyEvent> events) => _summaryCsv(
+    events,
+    type: EventType.flankerCompleted,
+    extraColumns: const <String>['seed', 'generator_version'],
+    summaryColumns: const <String>[
+      'overall_accuracy',
+      'congruent_accuracy',
+      'incongruent_accuracy',
+      'congruent_median_ms',
+      'incongruent_median_ms',
+      'rt_interference_ms',
+      'accuracy_interference',
+      'omission_count',
+      'excluded_trial_count',
+    ],
+  );
+
+  static String _cbiScoresCsv(List<StudyEvent> events) => _summaryCsv(
+    events,
+    type: EventType.cbiSSubmitted,
+    extraColumns: const <String>[],
+    summaryKey: 'scores',
+    summaryColumns: const <String>[
+      'primary_refined_total',
+      'exploratory_full_total',
+      'primary_subscales',
+      'exploratory_subscales',
+    ],
+  );
+
+  static String _summaryCsv(
+    List<StudyEvent> events, {
+    required EventType type,
+    required List<String> extraColumns,
+    required List<String> summaryColumns,
+    String summaryKey = 'summary',
+  }) {
+    final rows = <String>[
+      <String>[
+        ..._assessmentHeader,
+        ...extraColumns,
+        ...summaryColumns,
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where((event) => event.type == type)) {
+      final summary =
+          ((event.payload[summaryKey] ?? const <String, Object?>{})
+                  as Map<Object?, Object?>)
+              .cast<String, Object?>();
+      rows.add(
+        <Object?>[
+          ..._assessmentBase(event),
+          ...extraColumns.map((column) => event.payload[column]),
+          ...summaryColumns.map((column) {
+            final value = summary[column];
+            return value is Map<Object?, Object?> || value is List<Object?>
+                ? _canonicalJson(value)
+                : value;
+          }),
+        ].map(_csv).join(','),
+      );
     }
     return '${rows.join('\n')}\n';
   }
@@ -625,20 +733,20 @@ final class StudyExportService implements StudyExporter {
       ],
       <String>[
         'tables/pvt_trials.csv',
-        'trial_json',
-        'Raw PVT trial',
-        'milliseconds and classification',
+        'classification',
+        'PVT trial outcome',
+        'valid, lapse, falseStart, omission',
       ],
       <String>[
         'tables/flanker_trials.csv',
-        'trial_json',
-        'Raw Flanker trial',
-        'milliseconds, condition, accuracy',
+        'condition',
+        'Flanker trial condition',
+        'congruent, incongruent',
       ],
       <String>[
         'tables/cbi_s_scores.csv',
-        'summary_json',
-        'CBI-S primary and exploratory scores',
+        'primary_refined_total',
+        'Primary refined 23-item CBI-S score',
         '0-100',
       ],
       <String>[
@@ -746,9 +854,10 @@ final class ExportDestinationException implements Exception {
 }
 
 final class _EmaAnswer {
-  const _EmaAnswer(this.id, this.question, this.score);
+  const _EmaAnswer(this.id, this.question, this.score, this.anchor);
 
   final String id;
   final String question;
   final int score;
+  final String anchor;
 }

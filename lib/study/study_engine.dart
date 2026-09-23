@@ -53,7 +53,7 @@ final class StudyEngine {
     await completeIfDue();
   }
 
-  Future<void> submitEma(EmaResponse response) async {
+  Future<void> submitEma(EmaResponse response, {String? attemptId}) async {
     _assertInitialized();
     _validateResponse(response);
     final timestamp = _now();
@@ -80,6 +80,7 @@ final class StudyEngine {
     await _append(EventType.emaSubmitted, timestamp, <String, Object?>{
       'date': _dateToken(timestamp.localCalendarDate),
       ..._taskContext(plan, TaskKind.ema),
+      'attempt_id': ?attemptId,
       'instrument_version': 'ema-v3',
       'anchors': <String, Object?>{
         for (final question in EmaInstrument.forPeriod(
@@ -96,8 +97,9 @@ final class StudyEngine {
 
   Future<void> saveQuestionnaireDraft(
     EmaPeriod period,
-    Map<String, int> scores,
-  ) async {
+    Map<String, int> scores, {
+    String? attemptId,
+  }) async {
     _assertInitialized();
     final timestamp = _now();
     final plan = _planFor(timestamp, period);
@@ -106,6 +108,7 @@ final class StudyEngine {
       timestamp,
       <String, Object?>{
         ..._taskContext(plan, TaskKind.ema),
+        'attempt_id': ?attemptId,
         'instrument_version': 'ema-v3',
         'responses': Map<String, int>.from(scores),
       },
@@ -131,7 +134,10 @@ final class StudyEngine {
     return <String, int>{};
   }
 
-  Future<void> saveCbiSDraft(Map<int, int> responses) async {
+  Future<void> saveCbiSDraft(
+    Map<int, int> responses, {
+    String? attemptId,
+  }) async {
     final timestamp = _now();
     final plan = _planFor(timestamp, EmaPeriod.evening);
     await _append(
@@ -139,6 +145,7 @@ final class StudyEngine {
       timestamp,
       <String, Object?>{
         ..._taskContext(plan, TaskKind.cbiS),
+        'attempt_id': ?attemptId,
         'instrument_version': CbiSInstrument.instrumentVersion,
         'responses': {
           for (final entry in responses.entries)
@@ -170,7 +177,7 @@ final class StudyEngine {
     return <int, int>{};
   }
 
-  Future<void> submitCbiS(CbiSResponse response) async {
+  Future<void> submitCbiS(CbiSResponse response, {String? attemptId}) async {
     final timestamp = _now();
     final plan = _planFor(timestamp, EmaPeriod.evening);
     _validateTaskWindow(plan, timestamp);
@@ -180,6 +187,7 @@ final class StudyEngine {
     final scores = CbiSScorer.score(response.responses);
     await _append(EventType.cbiSSubmitted, timestamp, <String, Object?>{
       ..._taskContext(plan, TaskKind.cbiS),
+      'attempt_id': ?attemptId,
       'instrument_version': CbiSInstrument.instrumentVersion,
       'scoring_version': CbiSScorer.scoringVersion,
       'responses': {

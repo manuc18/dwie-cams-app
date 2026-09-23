@@ -11,6 +11,7 @@ final class FlankerProtocol {
     required this.interTrialInterval,
     required this.practiceTrials,
     required this.scoredDuration,
+    this.practiceFeedback = const Duration(milliseconds: 500),
   });
   static const standard = FlankerProtocol(
     fixationDuration: Duration(milliseconds: 500),
@@ -24,6 +25,7 @@ final class FlankerProtocol {
       interTrialInterval,
       scoredDuration;
   final int practiceTrials;
+  final Duration practiceFeedback;
 }
 
 final class FlankerTrialSpec {
@@ -76,6 +78,22 @@ final class FlankerSequenceGenerator {
   }
 }
 
+final class FlankerSequences {
+  const FlankerSequences({required this.practice, required this.scored});
+  factory FlankerSequences.generate({
+    required int seed,
+    required int practiceCount,
+    required int scoredCount,
+  }) => FlankerSequences(
+    practice: FlankerSequenceGenerator(seed: seed).generate(practiceCount),
+    scored: FlankerSequenceGenerator(
+      seed: seed ^ 0x5f3759df,
+    ).generate(scoredCount),
+  );
+  final List<FlankerTrialSpec> practice;
+  final List<FlankerTrialSpec> scored;
+}
+
 extension<T> on Iterable<T> {
   Iterable<T> takeLast(int count) {
     final list = toList();
@@ -90,17 +108,36 @@ final class FlankerTrial {
     required this.correct,
     this.responseMs,
     this.omitted = false,
+    this.stimulusOnsetMonotonicMs,
+    this.sourceTimestamp,
+    this.utcTimestamp,
+    this.sourceOffsetMinutes,
   });
   final FlankerCondition condition;
   final ArrowDirection direction;
   final bool correct, omitted;
   final int? responseMs;
+  final int? stimulusOnsetMonotonicMs;
+  final String? sourceTimestamp, utcTimestamp;
+  final int? sourceOffsetMinutes;
+  ArrowDirection get flankerDirection => condition == FlankerCondition.congruent
+      ? direction
+      : direction == ArrowDirection.left
+      ? ArrowDirection.right
+      : ArrowDirection.left;
   Map<String, Object?> toJson() => <String, Object?>{
     'condition': condition.name,
     'direction': direction.name,
+    'flanker_direction': flankerDirection.name,
     'correct': correct,
     'omitted': omitted,
     if (responseMs != null) 'response_ms': responseMs,
+    if (stimulusOnsetMonotonicMs != null)
+      'stimulus_onset_monotonic_ms': stimulusOnsetMonotonicMs,
+    if (sourceTimestamp != null) 'source_timestamp': sourceTimestamp,
+    if (utcTimestamp != null) 'utc_timestamp': utcTimestamp,
+    if (sourceOffsetMinutes != null)
+      'source_offset_minutes': sourceOffsetMinutes,
   };
 }
 
@@ -114,8 +151,12 @@ final class FlankerSummary {
     required this.rtInterferenceMs,
     required this.accuracyInterference,
     required this.omissionCount,
+    required this.excludedTrialCount,
   });
-  factory FlankerSummary.fromTrials(List<FlankerTrial> trials) {
+  factory FlankerSummary.fromTrials(
+    List<FlankerTrial> trials, {
+    int excludedTrialCount = 0,
+  }) {
     double accuracy(FlankerCondition? c) {
       final chosen = trials
           .where((t) => c == null || t.condition == c)
@@ -153,6 +194,7 @@ final class FlankerSummary {
       rtInterferenceMs: im - cm,
       accuracyInterference: ca - ia,
       omissionCount: trials.where((t) => t.omitted).length,
+      excludedTrialCount: excludedTrialCount,
     );
   }
   final double overallAccuracy,
@@ -162,7 +204,7 @@ final class FlankerSummary {
       incongruentMedianMs,
       rtInterferenceMs,
       accuracyInterference;
-  final int omissionCount;
+  final int omissionCount, excludedTrialCount;
   Map<String, Object?> toJson() => <String, Object?>{
     'overall_accuracy': overallAccuracy,
     'congruent_accuracy': congruentAccuracy,
@@ -172,5 +214,6 @@ final class FlankerSummary {
     'rt_interference_ms': rtInterferenceMs,
     'accuracy_interference': accuracyInterference,
     'omission_count': omissionCount,
+    'excluded_trial_count': excludedTrialCount,
   };
 }

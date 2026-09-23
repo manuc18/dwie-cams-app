@@ -20,6 +20,32 @@ void main() {
       }
     }
   });
+  test('practice consumption cannot shift scored block boundaries', () {
+    final sequences = FlankerSequences.generate(
+      seed: 42,
+      practiceCount: 10,
+      scoredCount: 24,
+    );
+    expect(sequences.practice, hasLength(10));
+    for (var offset = 0; offset < sequences.scored.length; offset += 8) {
+      final block = sequences.scored.sublist(offset, offset + 8);
+      for (final direction in ArrowDirection.values) {
+        for (final condition in FlankerCondition.values) {
+          expect(
+            block.where(
+              (trial) =>
+                  trial.direction == direction && trial.condition == condition,
+            ),
+            hasLength(2),
+          );
+        }
+      }
+    }
+    expect(
+      FlankerProtocol.standard.practiceFeedback,
+      const Duration(milliseconds: 500),
+    );
+  });
   test('summary separates accuracy and correct response latency', () {
     final summary = FlankerSummary.fromTrials(<FlankerTrial>[
       FlankerTrial(

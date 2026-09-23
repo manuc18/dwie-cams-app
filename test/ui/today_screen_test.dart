@@ -50,7 +50,7 @@ void main() {
     await tester.pumpWidget(DwieApp(controller: fixture.controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('Baseline · Day -7'), findsOneWidget);
+    expect(find.text('Baseline · Day 1'), findsOneWidget);
     expect(find.text('Collection active'), findsOneWidget);
     expect(find.text('Morning tasks'), findsOneWidget);
     expect(find.text('EMA  ·  PVT'), findsOneWidget);
@@ -88,7 +88,7 @@ void main() {
     await tester.pumpWidget(DwieApp(controller: fixture.controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('Lab day · Day 0'), findsOneWidget);
+    expect(find.text('Lab day · Day 8'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Start lab session'));
     await tester.pumpAndSettle();
     expect(

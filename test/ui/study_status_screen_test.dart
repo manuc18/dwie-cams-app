@@ -42,7 +42,7 @@ void main() {
       newId: () => 'event-${id++}',
       appVersion: '1.0.0',
     );
-    await controller.initialize();
+    await controller.initializeCore();
     return (controller: controller, sensing: sensing);
   }
 

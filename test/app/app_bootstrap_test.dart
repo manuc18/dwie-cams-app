@@ -98,7 +98,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('Baseline · Day -7'), findsOneWidget);
+      expect(find.text('Baseline · Day 1'), findsOneWidget);
       expect(sensing.startCalls, 1);
       expect(pendingStart.isCompleted, isFalse);
 

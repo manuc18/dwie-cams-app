@@ -26,6 +26,8 @@ void main() {
     expect(questions[4].highLabel, 'Completely capable');
     expect(questions.first.scale.values, <int>[1, 2, 3, 4, 5, 6, 7]);
     expect(EmaInstrument.sleepScale.labelFor(4), 'Neither poorly nor well');
+    expect(EmaInstrument.standardScale.labelFor(6), 'Very much');
+    expect(EmaInstrument.capabilityScale.labelFor(2), 'Very slightly capable');
     expect(EmaInstrument.capabilityScale.labelFor(7), 'Completely capable');
   });
 

@@ -99,6 +99,93 @@ void main() {
             'instrument_version': 'pvt-b-v1',
           },
         ),
+        StudyEvent.create(
+          id: 'pvt-complete-1',
+          enrollment: enrollment,
+          type: EventType.pvtCompleted,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:08:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{
+            'plan_id': 'day-1-morning',
+            'task_kind': 'pvt',
+            'attempt_id': 'pvt-attempt-1',
+            'ordinal_day': 1,
+            'relative_day': -7,
+            'period': 'morning',
+            'instrument_version': 'pvt-b-v1',
+            'summary_version': 'pvt-summary-v1',
+            'lapse_threshold_ms': 355,
+            'trials': <Object?>[
+              <String, Object?>{
+                'delay_ms': 1200,
+                'target_onset_monotonic_ms': 4200,
+                'response_ms': 300,
+                'classification': 'valid',
+                'source_timestamp': '2026-12-01T09:05:00+05:30',
+                'utc_timestamp': '2026-12-01T03:35:00.000Z',
+                'source_offset_minutes': 330,
+              },
+            ],
+            'summary': <String, Object?>{
+              'trial_count': 1,
+              'valid_response_count': 1,
+              'mean_response_ms': 300,
+              'median_response_ms': 300,
+              'standard_deviation_ms': 0,
+              'reciprocal_speed': 3.333333,
+              'fastest_10_percent_mean_ms': 300,
+              'slowest_10_percent_mean_ms': 300,
+              'lapse_count': 0,
+              'lapse_rate': 0,
+              'false_start_count': 0,
+              'omission_count': 0,
+            },
+          },
+        ),
+        StudyEvent.create(
+          id: 'flanker-complete-1',
+          enrollment: enrollment,
+          type: EventType.flankerCompleted,
+          sourceTime: SourceTimestamp.parse('2026-12-02T19:08:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{
+            'plan_id': 'day-2-evening',
+            'task_kind': 'flanker',
+            'attempt_id': 'flanker-attempt-1',
+            'ordinal_day': 2,
+            'relative_day': -6,
+            'period': 'evening',
+            'instrument_version': 'flanker-v1',
+            'summary_version': 'flanker-summary-v1',
+            'generator_version': 'flanker-sequence-v1',
+            'seed': 42,
+            'trials': <Object?>[
+              <String, Object?>{
+                'condition': 'incongruent',
+                'direction': 'left',
+                'flanker_direction': 'right',
+                'stimulus_onset_monotonic_ms': 500,
+                'response_ms': 450,
+                'correct': true,
+                'omitted': false,
+                'source_timestamp': '2026-12-02T19:05:00+05:30',
+                'utc_timestamp': '2026-12-02T13:35:00.000Z',
+                'source_offset_minutes': 330,
+              },
+            ],
+            'summary': <String, Object?>{
+              'overall_accuracy': 1,
+              'congruent_accuracy': 0,
+              'incongruent_accuracy': 1,
+              'congruent_median_ms': 0,
+              'incongruent_median_ms': 450,
+              'rt_interference_ms': 450,
+              'accuracy_interference': -1,
+              'omission_count': 0,
+              'excluded_trial_count': 0,
+            },
+          },
+        ),
       ],
     );
   });
@@ -156,16 +243,30 @@ void main() {
     expect(
       emaCsv,
       startsWith(
-        '"event_id","study_day","period","schema_version","question_id","question_text","score","source_timestamp"',
+        '"event_id","participant_id","deployment_id","battery_id","task_kind","attempt_id","ordinal_day","relative_day","period","source_timestamp","utc_timestamp","source_offset_minutes","schema_version","instrument_version","scoring_version","question_id","question_text","score","response_anchor","scale_min","scale_max"',
       ),
     );
-    expect(emaCsv, contains('"ema-legacy","-7","morning","1","fatigue"'));
+    expect(emaCsv, contains('"ema-legacy","DWIE-P001","deployment-1"'));
+    expect(emaCsv, contains('"ema-v2","DWIE-P001","deployment-1"'));
+    final pvtSessions = utf8.decode(verified.files['tables/pvt_sessions.csv']!);
+    expect(pvtSessions, contains('"lapse_threshold_ms","trial_count"'));
+    expect(pvtSessions, contains('"pvt-complete-1"'));
+    final pvtTrials = utf8.decode(verified.files['tables/pvt_trials.csv']!);
     expect(
-      emaCsv,
+      pvtTrials,
       contains(
-        '"ema-v2","-7","morning","2","sleep_quality_last_night","How well did you sleep last night?","8"',
+        '"planned_delay_ms","target_onset_monotonic_ms","response_ms","classification"',
       ),
     );
+    expect(pvtTrials, contains('"1200","4200","300","valid"'));
+    final flankerTrials = utf8.decode(
+      verified.files['tables/flanker_trials.csv']!,
+    );
+    expect(
+      flankerTrials,
+      contains('"condition","target_direction","flanker_direction"'),
+    );
+    expect(flankerTrials, contains('"incongruent","left","right"'));
     final sensingCsv = utf8.decode(verified.files['tables/sensing.csv']!);
     expect(sensingCsv, contains('"battery-1"'));
     expect(sensingCsv, contains('"level_percent","82","percent"'));

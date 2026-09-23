@@ -94,7 +94,9 @@ void main() {
     expect(find.text('Completed'), findsOneWidget);
     expect(find.text('Reaction-time task (PVT)'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Continue'), findsOneWidget);
-    expect(await repository.events(type: EventType.emaSubmitted), hasLength(1));
+    final submitted = await repository.events(type: EventType.emaSubmitted);
+    expect(submitted, hasLength(1));
+    expect(submitted.single.payload['attempt_id'], isNotEmpty);
   });
 
   testWidgets('shows the approved evening instrument', (
@@ -102,7 +104,11 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: EmaScreen(controller: controller, period: EmaPeriod.evening),
+        home: EmaScreen(
+          controller: controller,
+          period: EmaPeriod.evening,
+          startAttempt: false,
+        ),
       ),
     );
 

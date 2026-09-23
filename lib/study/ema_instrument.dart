@@ -36,7 +36,7 @@ final class EmaInstrument {
     ResponseOption(3, 'Slightly'),
     ResponseOption(4, 'Moderately'),
     ResponseOption(5, 'Quite a bit'),
-    ResponseOption(6, 'Very'),
+    ResponseOption(6, 'Very much'),
     ResponseOption(7, 'Extremely'),
   ]);
   static const sleepScale = ResponseScale(<ResponseOption>[
@@ -50,7 +50,7 @@ final class EmaInstrument {
   ]);
   static const capabilityScale = ResponseScale(<ResponseOption>[
     ResponseOption(1, 'Not at all capable'),
-    ResponseOption(2, 'Barely capable'),
+    ResponseOption(2, 'Very slightly capable'),
     ResponseOption(3, 'Slightly capable'),
     ResponseOption(4, 'Moderately capable'),
     ResponseOption(5, 'Quite capable'),

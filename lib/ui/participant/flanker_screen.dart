@@ -24,16 +24,27 @@ final class FlankerScreen extends StatefulWidget {
 
 final class _FlankerScreenState extends State<FlankerScreen>
     with WidgetsBindingObserver {
-  late final List<FlankerTrialSpec> _sequence = FlankerSequenceGenerator(
+  late final FlankerSequences _sequences = FlankerSequences.generate(
     seed: widget.seed,
-  ).generate(512);
+    practiceCount: widget.protocol.practiceTrials,
+    scoredCount: 512,
+  );
   final List<FlankerTrial> _trials = <FlankerTrial>[];
   Timer? _timer;
   Timer? _blockTimer;
   Stopwatch? _watch;
+  final Stopwatch _sessionWatch = Stopwatch();
   String? _attempt;
-  int _index = 0, _practiceRemaining = 10;
+  int _practiceIndex = 0, _scoredIndex = 0;
+  int? _stimulusOnsetMonotonicMs;
   bool _showStimulus = false, _finished = false;
+  bool _trialInProgress = false;
+  String? _practiceFeedback;
+
+  bool get _isPractice => _practiceIndex < widget.protocol.practiceTrials;
+  FlankerTrialSpec get _currentSpec => _isPractice
+      ? _sequences.practice[_practiceIndex]
+      : _sequences.scored[_scoredIndex];
   @override
   void initState() {
     super.initState();
@@ -51,14 +62,18 @@ final class _FlankerScreenState extends State<FlankerScreen>
       TaskKind.flanker,
       EmaPeriod.evening,
     );
+    _sessionWatch.start();
     _next();
   }
 
   void _next() {
     if (_finished) return;
+    _stimulusOnsetMonotonicMs = null;
+    _trialInProgress = true;
     setState(() => _showStimulus = false);
     _timer = Timer(widget.protocol.fixationDuration, () {
       if (!mounted) return;
+      _stimulusOnsetMonotonicMs = _sessionWatch.elapsedMilliseconds;
       _watch = Stopwatch()..start();
       setState(() => _showStimulus = true);
       _timer = Timer(widget.protocol.responseDeadline, () => _record(null));
@@ -73,23 +88,43 @@ final class _FlankerScreenState extends State<FlankerScreen>
   void _record(ArrowDirection? response) {
     _timer?.cancel();
     _watch?.stop();
-    final spec = _sequence[_index++];
+    final spec = _currentSpec;
+    final timestamp = widget.controller.currentTimestamp;
     final trial = FlankerTrial(
       condition: spec.condition,
       direction: spec.direction,
       correct: response == spec.direction,
       responseMs: response == null ? null : _watch!.elapsedMilliseconds,
       omitted: response == null,
+      stimulusOnsetMonotonicMs: _stimulusOnsetMonotonicMs,
+      sourceTimestamp: timestamp.sourceIso8601,
+      utcTimestamp: timestamp.utcTimestamp.toIso8601String(),
+      sourceOffsetMinutes: timestamp.sourceOffsetMinutes,
     );
-    if (_practiceRemaining > 0) {
-      _practiceRemaining--;
-      if (_practiceRemaining == 0) {
+    final wasPractice = _isPractice;
+    if (wasPractice) {
+      _practiceIndex++;
+      _practiceFeedback = trial.omitted
+          ? 'Too slow'
+          : trial.correct
+          ? 'Correct'
+          : 'Incorrect';
+      if (!_isPractice) {
         _blockTimer = Timer(widget.protocol.scoredDuration, _complete);
       }
     } else {
       _trials.add(trial);
+      _scoredIndex++;
     }
-    _timer = Timer(widget.protocol.interTrialInterval, _next);
+    _trialInProgress = false;
+    if (mounted) setState(() => _showStimulus = false);
+    final pause = wasPractice
+        ? widget.protocol.practiceFeedback
+        : widget.protocol.interTrialInterval;
+    _timer = Timer(pause, () {
+      _practiceFeedback = null;
+      _next();
+    });
   }
 
   Future<void> _complete() async {
@@ -97,7 +132,10 @@ final class _FlankerScreenState extends State<FlankerScreen>
     _finished = true;
     _timer?.cancel();
     _blockTimer?.cancel();
-    final summary = FlankerSummary.fromTrials(_trials);
+    final summary = FlankerSummary.fromTrials(
+      _trials,
+      excludedTrialCount: _trialInProgress ? 1 : 0,
+    );
     await widget.controller.completeAssessment(
       TaskKind.flanker,
       EmaPeriod.evening,
@@ -148,7 +186,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
 
   @override
   Widget build(BuildContext context) {
-    final spec = _sequence[_index];
+    final spec = _currentSpec;
     final center = spec.direction == ArrowDirection.left ? '←' : '→';
     final flank = spec.condition == FlankerCondition.congruent
         ? center
@@ -160,7 +198,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                _practiceRemaining > 0
+                _isPractice
                     ? 'Practice · focus on the centre arrow'
                     : 'Arrow matching · 3 minutes',
               ),
@@ -171,6 +209,11 @@ final class _FlankerScreenState extends State<FlankerScreen>
               key: const Key('flanker-stimulus'),
               style: const TextStyle(fontSize: 52, letterSpacing: 4),
             ),
+            if (_practiceFeedback != null)
+              Text(
+                _practiceFeedback!,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             const Spacer(),
             Row(
               children: <Widget>[

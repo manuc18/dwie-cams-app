@@ -16,7 +16,7 @@ final class TodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final schedule = controller.schedule!;
     final timestamp = controller.currentTimestamp;
-    final day = schedule.relativeDayAt(timestamp.localCalendarDate);
+    final day = schedule.ordinalDayAt(timestamp.localCalendarDate);
     final phase = schedule.phaseAt(timestamp.localCalendarDate);
     final snapshot = controller.snapshot!;
     return ListView(
@@ -67,14 +67,19 @@ final class _CollectionCard extends StatelessWidget {
               ? Theme.of(context).colorScheme.error
               : Theme.of(context).colorScheme.primary,
         ),
-        title: Text(
-          needsAttention ? 'Collection needs attention' : 'Collection active',
-        ),
+        title: Text(switch (controller.collectionHealth.state) {
+          CollectionHealthState.collecting => 'Collection active',
+          CollectionHealthState.notStarted => 'Collection ready',
+          _ => 'Collection needs attention',
+        }),
         subtitle: Text(
           needsAttention
               ? controller.collectionHealth.message ??
                     'Open Study status for details.'
-              : 'Approved study signals are being stored securely on this phone.',
+              : controller.collectionHealth.state ==
+                    CollectionHealthState.collecting
+              ? 'Approved study signals are being stored securely on this phone.'
+              : 'Background collection is starting. Study tasks remain available.',
         ),
       ),
     );
@@ -200,8 +205,8 @@ final class _LabCard extends StatelessWidget {
 String _phaseLabel(StudyPhase phase, int day) => switch (phase) {
   StudyPhase.preStudy => 'Study begins soon',
   StudyPhase.baseline => 'Baseline · Day $day',
-  StudyPhase.lab => 'Lab day · Day 0',
-  StudyPhase.followUp => 'Follow-up · Day +$day',
+  StudyPhase.lab => 'Lab day · Day $day',
+  StudyPhase.followUp => 'Follow-up · Day $day',
   StudyPhase.complete => 'Study complete',
 };
 

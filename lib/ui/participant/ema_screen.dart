@@ -5,13 +5,20 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../study/ema_instrument.dart';
 import '../../study/study_models.dart';
+import '../../study/task_schedule.dart';
 import '../common/discrete_response_slider.dart';
 
 final class EmaScreen extends StatefulWidget {
-  const EmaScreen({required this.controller, required this.period, super.key});
+  const EmaScreen({
+    required this.controller,
+    required this.period,
+    this.startAttempt = true,
+    super.key,
+  });
 
   final AppController controller;
   final EmaPeriod period;
+  final bool startAttempt;
 
   @override
   State<EmaScreen> createState() => _EmaScreenState();
@@ -20,6 +27,8 @@ final class EmaScreen extends StatefulWidget {
 final class _EmaScreenState extends State<EmaScreen> {
   var _step = 0;
   final Map<String, int> _answers = <String, int>{};
+  String? _attemptId;
+  bool _finished = false;
 
   EmaInstrument get _instrument => EmaInstrument.forPeriod(widget.period);
 
@@ -31,6 +40,15 @@ final class _EmaScreenState extends State<EmaScreen> {
       (question) => !_answers.containsKey(question.id),
     );
     _step = unanswered < 0 ? _instrument.questions.length : unanswered;
+    if (widget.startAttempt) unawaited(_startAttempt());
+  }
+
+  Future<void> _startAttempt() async {
+    _attemptId = await widget.controller.startAssessment(
+      TaskKind.ema,
+      widget.period,
+    );
+    if (mounted) setState(() {});
   }
 
   @override
@@ -65,7 +83,13 @@ final class _EmaScreenState extends State<EmaScreen> {
           value: _answers[question.id],
           onChanged: (value) {
             setState(() => _answers[question.id] = value);
-            unawaited(widget.controller.saveEmaDraft(widget.period, _answers));
+            unawaited(
+              widget.controller.saveEmaDraft(
+                widget.period,
+                _answers,
+                attemptId: _attemptId,
+              ),
+            );
           },
         ),
         const SizedBox(height: 40),
@@ -109,12 +133,14 @@ final class _EmaScreenState extends State<EmaScreen> {
           ),
         const SizedBox(height: 24),
         FilledButton(
-          onPressed: widget.controller.isBusy
+          onPressed: widget.controller.isBusy || _attemptId == null
               ? null
               : () async {
                   await widget.controller.submitEma(
                     EmaResponse(period: widget.period, scores: _answers),
+                    attemptId: _attemptId,
                   );
+                  _finished = true;
                   if (context.mounted) {
                     Navigator.of(context).pop();
                   }
@@ -127,6 +153,22 @@ final class _EmaScreenState extends State<EmaScreen> {
         ),
       ],
     );
+  }
+
+  @override
+  void dispose() {
+    final attemptId = _attemptId;
+    if (!_finished && attemptId != null) {
+      unawaited(
+        widget.controller.abortAssessment(
+          TaskKind.ema,
+          widget.period,
+          attemptId: attemptId,
+          reason: 'screen_closed',
+        ),
+      );
+    }
+    super.dispose();
   }
 }
 

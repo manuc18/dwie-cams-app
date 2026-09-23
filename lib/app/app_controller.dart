@@ -76,6 +76,19 @@ final class AppController extends ChangeNotifier {
     enrollment = await _repository.loadEnrollment();
     protocol =
         await _repository.loadProtocol() ?? const StudyProtocolConfig.phase1();
+    if (enrollment != null &&
+        protocol.schemaVersion < StudySchema.currentVersion) {
+      protocol = StudyProtocolConfig(
+        baselineDays: protocol.baselineDays,
+        followUpDays: protocol.followUpDays,
+        morningStart: protocol.morningStart,
+        morningEnd: protocol.morningEnd,
+        eveningStart: protocol.eveningStart,
+        eveningEnd: protocol.eveningEnd,
+        schemaVersion: StudySchema.currentVersion,
+      );
+      await _repository.saveEnrollment(enrollment!, protocol);
+    }
     final existingEvents = await _repository.events();
     setupComplete = existingEvents.any(
       (StudyEvent event) => event.type == EventType.setupCompleted,
@@ -104,6 +117,10 @@ final class AppController extends ChangeNotifier {
     }
     try {
       await _sensingService.start(activeEnrollment);
+      collectionHealth = _healthWithPermissionGuidance(
+        const CollectionHealth(state: CollectionHealthState.collecting),
+      );
+      notifyListeners();
     } on Object {
       collectionHealth = const CollectionHealth(
         state: CollectionHealthState.attentionNeeded,
@@ -213,31 +230,39 @@ final class AppController extends ChangeNotifier {
     });
   }
 
-  Future<void> submitEma(EmaResponse response) async {
+  Future<void> submitEma(EmaResponse response, {String? attemptId}) async {
     final activeEngine = engine;
     if (activeEngine == null) {
       return;
     }
     await _runBusy(() async {
-      await activeEngine.submitEma(response);
+      await activeEngine.submitEma(response, attemptId: attemptId);
       await _synchronizeNotificationsSafely();
     });
   }
 
-  Future<void> saveEmaDraft(EmaPeriod period, Map<String, int> scores) async {
-    await engine?.saveQuestionnaireDraft(period, scores);
+  Future<void> saveEmaDraft(
+    EmaPeriod period,
+    Map<String, int> scores, {
+    String? attemptId,
+  }) async {
+    await engine?.saveQuestionnaireDraft(period, scores, attemptId: attemptId);
   }
 
   Map<String, int> latestEmaDraft(EmaPeriod period) =>
       engine?.latestQuestionnaireDraft(period) ?? <String, int>{};
 
-  Future<void> saveCbiSDraft(Map<int, int> responses) async =>
-      engine?.saveCbiSDraft(responses);
+  Future<void> saveCbiSDraft(
+    Map<int, int> responses, {
+    String? attemptId,
+  }) async => engine?.saveCbiSDraft(responses, attemptId: attemptId);
 
   Map<int, int> latestCbiSDraft() => engine?.latestCbiSDraft() ?? <int, int>{};
 
-  Future<void> submitCbiS(CbiSResponse response) async {
-    await _runBusy(() async => engine?.submitCbiS(response));
+  Future<void> submitCbiS(CbiSResponse response, {String? attemptId}) async {
+    await _runBusy(
+      () async => engine?.submitCbiS(response, attemptId: attemptId),
+    );
   }
 
   Future<String> startAssessment(TaskKind kind, EmaPeriod period) async =>
@@ -368,8 +393,57 @@ final class AppController extends ChangeNotifier {
             code: health.code ?? 'sensing_reported_attention',
             message: 'Background collection needs attention.',
           )
-        : health;
+        : _healthWithPermissionGuidance(health);
     notifyListeners();
+  }
+
+  CollectionHealth _healthWithPermissionGuidance(CollectionHealth health) {
+    if (permissions[PermissionKind.physicalActivity] ==
+        PermissionState.needsSetup) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        lastSampleAt: health.lastSampleAt,
+        code: 'activity_permission_required',
+        message: 'Physical activity access needs setup.',
+      );
+    }
+    if (permissions[PermissionKind.batteryOptimization] ==
+        PermissionState.needsSetup) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        lastSampleAt: health.lastSampleAt,
+        code: 'battery_optimization_required',
+        message: 'Background activity settings need review.',
+      );
+    }
+    if (permissions[PermissionKind.usageAccess] == PermissionState.needsSetup) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        lastSampleAt: health.lastSampleAt,
+        code: 'usage_access_required',
+        message: 'Usage access needs setup.',
+      );
+    }
+    if (permissions[PermissionKind.notifications] ==
+        PermissionState.needsSetup) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        lastSampleAt: health.lastSampleAt,
+        code: 'notification_permission_required',
+        message: 'Study reminder access needs setup.',
+      );
+    }
+    if (permissions.values.any(
+      (state) => state == PermissionState.unavailable,
+    )) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        lastSampleAt: health.lastSampleAt,
+        code: 'permission_status_unavailable',
+        message: 'Collection permissions could not be checked.',
+      );
+    }
+    return health;
   }
 
   Future<void> _runBusy(Future<void> Function() operation) async {
