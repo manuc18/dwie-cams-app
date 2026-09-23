@@ -59,6 +59,12 @@ final class AppController extends ChangeNotifier {
   StudySchedule? get schedule =>
       enrollment == null ? null : StudySchedule(enrollment!, protocol);
 
+  BatteryPlan currentBatteryPlan(EmaPeriod period) => const StudyTaskSchedule()
+      .planForOrdinal(schedule!.ordinalDayAt(today), period);
+
+  BatteryProgress currentBatteryProgress(EmaPeriod period) =>
+      engine!.batteryProgress(period);
+
   Future<void> initialize() async {
     await initializeCore();
     await initializeBackgroundServices();
@@ -242,11 +248,13 @@ final class AppController extends ChangeNotifier {
     EmaPeriod period, {
     required String attemptId,
     required Map<String, Object?> payload,
-  }) async => engine?.completeTask(
-    kind,
-    period,
-    attemptId: attemptId,
-    payload: payload,
+  }) async => _runBusy(
+    () async => engine?.completeTask(
+      kind,
+      period,
+      attemptId: attemptId,
+      payload: payload,
+    ),
   );
 
   Future<void> abortAssessment(
@@ -254,8 +262,10 @@ final class AppController extends ChangeNotifier {
     EmaPeriod period, {
     required String attemptId,
     required String reason,
-  }) async =>
-      engine?.abortTask(kind, period, attemptId: attemptId, reason: reason);
+  }) async => _runBusy(
+    () async =>
+        engine?.abortTask(kind, period, attemptId: attemptId, reason: reason),
+  );
 
   Future<void> startLabSession() async {
     final activeEngine = engine;

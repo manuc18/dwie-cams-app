@@ -52,8 +52,9 @@ void main() {
 
     expect(find.text('Baseline · Day -7'), findsOneWidget);
     expect(find.text('Collection active'), findsOneWidget);
-    expect(find.text('Morning check-in'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Start check-in'), findsOneWidget);
+    expect(find.text('Morning tasks'), findsOneWidget);
+    expect(find.text('EMA  ·  PVT'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Start tasks'), findsOneWidget);
     expect(find.text('Evening opens at 6:00 PM'), findsOneWidget);
   });
 

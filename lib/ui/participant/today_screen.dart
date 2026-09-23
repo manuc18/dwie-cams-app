@@ -4,7 +4,8 @@ import '../../app/app_controller.dart';
 import '../../sensing/sensing_service.dart';
 import '../../study/study_engine.dart';
 import '../../study/study_models.dart';
-import 'ema_screen.dart';
+import '../../study/task_schedule.dart';
+import 'battery_screen.dart';
 
 final class TodayScreen extends StatelessWidget {
   const TodayScreen({required this.controller, super.key});
@@ -40,11 +41,8 @@ final class TodayScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         for (final period in EmaPeriod.values)
-          _EmaCard(
-            controller: controller,
-            period: period,
-            completed: snapshot.completedEmaPeriods.contains(period),
-          ),
+          if (controller.currentBatteryPlan(period).tasks.isNotEmpty)
+            _BatteryCard(controller: controller, period: period),
       ],
     );
   }
@@ -83,28 +81,26 @@ final class _CollectionCard extends StatelessWidget {
   }
 }
 
-final class _EmaCard extends StatelessWidget {
-  const _EmaCard({
-    required this.controller,
-    required this.period,
-    required this.completed,
-  });
+final class _BatteryCard extends StatelessWidget {
+  const _BatteryCard({required this.controller, required this.period});
 
   final AppController controller;
   final EmaPeriod period;
-  final bool completed;
 
   @override
   Widget build(BuildContext context) {
     final window = controller.schedule!.emaWindow(controller.today, period);
     final now = controller.currentTimestamp.wallClock;
+    final plan = controller.currentBatteryPlan(period);
+    final progress = controller.currentBatteryProgress(period);
+    final completed = progress.isComplete;
     final isOpen =
         window.contains(now) &&
         controller.currentPhase != StudyPhase.preStudy &&
         controller.currentPhase != StudyPhase.complete;
     final title = period == EmaPeriod.morning
-        ? 'Morning check-in'
-        : 'Evening check-in';
+        ? 'Morning tasks'
+        : 'Evening tasks';
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -125,6 +121,8 @@ final class _EmaCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
+            Text(plan.tasks.map(_taskName).join('  ·  ')),
+            const SizedBox(height: 6),
             Text(
               completed
                   ? '${_periodName(period)} completed'
@@ -141,11 +139,17 @@ final class _EmaCard extends StatelessWidget {
                   await Navigator.of(context).push<void>(
                     MaterialPageRoute<void>(
                       builder: (_) =>
-                          EmaScreen(controller: controller, period: period),
+                          BatteryScreen(controller: controller, period: period),
                     ),
                   );
                 },
-                child: const Text('Start check-in'),
+                child: Text(
+                  progress.tasks.any(
+                        (task) => task.state != BatteryTaskState.pending,
+                      )
+                      ? 'Continue tasks'
+                      : 'Start tasks',
+                ),
               ),
             ],
           ],
@@ -215,6 +219,13 @@ String _dayMessage(StudyPhase phase) => switch (phase) {
 
 String _periodName(EmaPeriod period) =>
     period == EmaPeriod.morning ? 'Morning' : 'Evening';
+
+String _taskName(TaskKind task) => switch (task) {
+  TaskKind.ema => 'EMA',
+  TaskKind.pvt => 'PVT',
+  TaskKind.flanker => 'Flanker',
+  TaskKind.cbiS => 'CBI-S',
+};
 
 String _formatClock(DateTime value) {
   final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
