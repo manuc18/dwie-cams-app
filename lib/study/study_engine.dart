@@ -229,6 +229,7 @@ final class StudyEngine {
     await _append(EventType.taskStarted, timestamp, <String, Object?>{
       ..._taskContext(plan, kind),
       'attempt_id': attemptId,
+      ..._taskMetadata(kind),
     });
     return attemptId;
   }
@@ -269,6 +270,7 @@ final class StudyEngine {
     await _append(EventType.taskAborted, timestamp, <String, Object?>{
       ..._taskContext(plan, kind),
       'attempt_id': attemptId,
+      ..._taskMetadata(kind),
       'reason': reason,
     });
   }
@@ -406,6 +408,25 @@ final class StudyEngine {
         'period': plan.period.name,
         'task_kind': kind.name,
       };
+
+  Map<String, Object?> _taskMetadata(TaskKind kind) => switch (kind) {
+    TaskKind.ema => const <String, Object?>{
+      'instrument_version': 'ema-v3',
+      'scoring_version': 'not_applicable',
+    },
+    TaskKind.pvt => const <String, Object?>{
+      'instrument_version': 'pvt-b-v1',
+      'scoring_version': 'pvt-summary-v1',
+    },
+    TaskKind.flanker => const <String, Object?>{
+      'instrument_version': 'flanker-v1',
+      'scoring_version': 'flanker-summary-v1',
+    },
+    TaskKind.cbiS => const <String, Object?>{
+      'instrument_version': CbiSInstrument.instrumentVersion,
+      'scoring_version': CbiSScorer.scoringVersion,
+    },
+  };
 
   void _validateTaskWindow(BatteryPlan plan, SourceTimestamp timestamp) {
     if (!plan.tasks.contains(

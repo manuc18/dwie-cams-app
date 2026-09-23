@@ -35,6 +35,7 @@ void main() {
     final sensing = CountingSensingService(startCompleter: pendingStart);
     final controller = await enrolledController(sensing: sensing);
     await controller.initializeCore();
+    await controller.refreshPermissions();
 
     final retries = <Future<void>>[
       controller.retryCollection(),
@@ -101,7 +102,7 @@ void main() {
   );
 
   test(
-    'reports missing activity access after partial sensing starts',
+    'does not start sensing until required activity access is ready',
     () async {
       final sensing = FakeSensingService(
         permissions: <PermissionKind, PermissionState>{
@@ -114,7 +115,7 @@ void main() {
 
       await controller.initialize();
 
-      expect(sensing.isStarted, isTrue);
+      expect(sensing.isStarted, isFalse);
       expect(
         controller.collectionHealth.state,
         CollectionHealthState.attentionNeeded,
@@ -122,4 +123,19 @@ void main() {
       expect(controller.collectionHealth.code, 'activity_permission_required');
     },
   );
+
+  test('usage access remains optional for sensing startup', () async {
+    final sensing = FakeSensingService(
+      permissions: <PermissionKind, PermissionState>{
+        for (final kind in PermissionKind.values) kind: PermissionState.allowed,
+        PermissionKind.usageAccess: PermissionState.needsSetup,
+      },
+    );
+    final controller = await enrolledController(sensing: sensing);
+
+    await controller.initialize();
+
+    expect(sensing.isStarted, isTrue);
+    expect(controller.collectionHealth.state, CollectionHealthState.collecting);
+  });
 }

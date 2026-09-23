@@ -735,7 +735,13 @@ final class StudyExportService implements StudyExporter {
         'tables/pvt_trials.csv',
         'classification',
         'PVT trial outcome',
-        'valid, lapse, falseStart, omission',
+        'valid when response_ms <= 355; lapse when response_ms > 355; falseStart before target; omission after timeout',
+      ],
+      <String>[
+        'tables/pvt_sessions.csv',
+        'summary columns',
+        'PVT summary algorithm pvt-summary-v1',
+        'Mean/median/population SD and reciprocal speed use valid+lapse response trials; fastest/slowest means use ceil(10%); lapse_rate=lapses/valid_response_count',
       ],
       <String>[
         'tables/flanker_trials.csv',
@@ -747,7 +753,13 @@ final class StudyExportService implements StudyExporter {
         'tables/cbi_s_scores.csv',
         'primary_refined_total',
         'Primary refined 23-item CBI-S score',
-        '0-100',
+        '0-100; responses map 1=0; 2=25; 3=50; 4=75; 5=100; Items 10 and 22 excluded',
+      ],
+      <String>[
+        'tables/cbi_s_scores.csv',
+        'exploratory_full_total',
+        'Exploratory 25-item CBI-S score',
+        '0-100; responses map 1=0; 2=25; 3=50; 4=75; 5=100; Item 10 reverse-scored',
       ],
       <String>[
         'tables/task_attempts.csv',

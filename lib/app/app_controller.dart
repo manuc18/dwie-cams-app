@@ -115,6 +115,12 @@ final class AppController extends ChangeNotifier {
     if (activeEnrollment == null || !setupComplete || !_isStudyActive()) {
       return;
     }
+    final prerequisiteGuidance = _requiredSensingPrerequisiteGuidance();
+    if (prerequisiteGuidance != null) {
+      collectionHealth = prerequisiteGuidance;
+      notifyListeners();
+      return;
+    }
     try {
       await _sensingService.start(activeEnrollment);
       collectionHealth = _healthWithPermissionGuidance(
@@ -398,32 +404,8 @@ final class AppController extends ChangeNotifier {
   }
 
   CollectionHealth _healthWithPermissionGuidance(CollectionHealth health) {
-    if (permissions[PermissionKind.physicalActivity] ==
-        PermissionState.needsSetup) {
-      return CollectionHealth(
-        state: CollectionHealthState.attentionNeeded,
-        lastSampleAt: health.lastSampleAt,
-        code: 'activity_permission_required',
-        message: 'Physical activity access needs setup.',
-      );
-    }
-    if (permissions[PermissionKind.batteryOptimization] ==
-        PermissionState.needsSetup) {
-      return CollectionHealth(
-        state: CollectionHealthState.attentionNeeded,
-        lastSampleAt: health.lastSampleAt,
-        code: 'battery_optimization_required',
-        message: 'Background activity settings need review.',
-      );
-    }
-    if (permissions[PermissionKind.usageAccess] == PermissionState.needsSetup) {
-      return CollectionHealth(
-        state: CollectionHealthState.attentionNeeded,
-        lastSampleAt: health.lastSampleAt,
-        code: 'usage_access_required',
-        message: 'Usage access needs setup.',
-      );
-    }
+    final prerequisiteGuidance = _requiredSensingPrerequisiteGuidance();
+    if (prerequisiteGuidance != null) return prerequisiteGuidance;
     if (permissions[PermissionKind.notifications] ==
         PermissionState.needsSetup) {
       return CollectionHealth(
@@ -433,17 +415,36 @@ final class AppController extends ChangeNotifier {
         message: 'Study reminder access needs setup.',
       );
     }
-    if (permissions.values.any(
-      (state) => state == PermissionState.unavailable,
-    )) {
+    if (permissions[PermissionKind.notifications] ==
+        PermissionState.unavailable) {
       return CollectionHealth(
         state: CollectionHealthState.attentionNeeded,
         lastSampleAt: health.lastSampleAt,
         code: 'permission_status_unavailable',
-        message: 'Collection permissions could not be checked.',
+        message: 'Reminder permission status could not be checked.',
       );
     }
     return health;
+  }
+
+  CollectionHealth? _requiredSensingPrerequisiteGuidance() {
+    if (permissions[PermissionKind.physicalActivity] !=
+        PermissionState.allowed) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        code: 'activity_permission_required',
+        message: 'Physical activity access needs setup.',
+      );
+    }
+    if (permissions[PermissionKind.batteryOptimization] !=
+        PermissionState.allowed) {
+      return CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        code: 'battery_optimization_required',
+        message: 'Background activity settings need review.',
+      );
+    }
+    return null;
   }
 
   Future<void> _runBusy(Future<void> Function() operation) async {

@@ -97,6 +97,7 @@ void main() {
             'relative_day': -7,
             'period': 'morning',
             'instrument_version': 'pvt-b-v1',
+            'scoring_version': 'pvt-summary-v1',
           },
         ),
         StudyEvent.create(
@@ -285,6 +286,12 @@ void main() {
         '"pvt-start-1","DWIE-P001","deployment-1","day-1-morning","pvt","pvt-attempt-1","1","-7","morning"',
       ),
     );
+    expect(taskAttemptsCsv, contains('"pvt-b-v1","pvt-summary-v1"'));
+    final dictionary = utf8.decode(verified.files['data_dictionary.csv']!);
+    expect(dictionary, contains('response_ms <= 355'));
+    expect(dictionary, contains('1=0; 2=25; 3=50; 4=75; 5=100'));
+    expect(dictionary, contains('Items 10 and 22 excluded'));
+    expect(dictionary, contains('Item 10 reverse-scored'));
   });
 
   test('distinguishes wrong passwords and corrupted ciphertext', () async {

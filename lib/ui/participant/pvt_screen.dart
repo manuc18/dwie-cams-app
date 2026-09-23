@@ -35,6 +35,8 @@ final class _PvtScreenState extends State<PvtScreen>
   int? _plannedDelayMs;
   int? _targetOnsetMonotonicMs;
   bool _practice = true, _target = false, _finished = false;
+  bool _disposed = false;
+  String? _pendingAbortReason;
   String _feedback = 'Tap only when the circle appears';
   @override
   void initState() {
@@ -49,10 +51,19 @@ final class _PvtScreenState extends State<PvtScreen>
         DeviceOrientation.portraitUp,
       ]);
     }
-    _attemptId = await widget.controller.startAssessment(
+    if (_disposed || _pendingAbortReason != null) {
+      await _restoreOrientation();
+      return;
+    }
+    final attemptId = await widget.controller.startAssessment(
       TaskKind.pvt,
       widget.period,
     );
+    _attemptId = attemptId;
+    if (_disposed || _pendingAbortReason != null) {
+      await _abort(_pendingAbortReason ?? 'screen_closed');
+      return;
+    }
     _sessionWatch.start();
     _schedule();
     _phaseTimer = Timer(widget.protocol.practiceDuration, _beginScoredBlock);
@@ -161,15 +172,20 @@ final class _PvtScreenState extends State<PvtScreen>
   }
 
   Future<void> _abort(String reason) async {
-    if (_finished || _attemptId == null) return;
-    _finished = true;
+    _pendingAbortReason ??= reason;
+    if (_finished) return;
     _timer?.cancel();
     _phaseTimer?.cancel();
+    if (_attemptId == null) {
+      await _restoreOrientation();
+      return;
+    }
+    _finished = true;
     await widget.controller.abortAssessment(
       TaskKind.pvt,
       widget.period,
       attemptId: _attemptId!,
-      reason: reason,
+      reason: _pendingAbortReason!,
     );
     await _restoreOrientation();
   }
@@ -186,6 +202,7 @@ final class _PvtScreenState extends State<PvtScreen>
       : Future<void>.value();
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _phaseTimer?.cancel();

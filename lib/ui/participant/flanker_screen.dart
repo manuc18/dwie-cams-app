@@ -39,6 +39,8 @@ final class _FlankerScreenState extends State<FlankerScreen>
   int? _stimulusOnsetMonotonicMs;
   bool _showStimulus = false, _finished = false;
   bool _trialInProgress = false;
+  bool _disposed = false;
+  String? _pendingAbortReason;
   String? _practiceFeedback;
 
   bool get _isPractice => _practiceIndex < widget.protocol.practiceTrials;
@@ -58,10 +60,19 @@ final class _FlankerScreenState extends State<FlankerScreen>
         DeviceOrientation.portraitUp,
       ]);
     }
-    _attempt = await widget.controller.startAssessment(
+    if (_disposed || _pendingAbortReason != null) {
+      await _restore();
+      return;
+    }
+    final attempt = await widget.controller.startAssessment(
       TaskKind.flanker,
       EmaPeriod.evening,
     );
+    _attempt = attempt;
+    if (_disposed || _pendingAbortReason != null) {
+      await _abort(_pendingAbortReason ?? 'screen_closed');
+      return;
+    }
     _sessionWatch.start();
     _next();
   }
@@ -109,9 +120,6 @@ final class _FlankerScreenState extends State<FlankerScreen>
           : trial.correct
           ? 'Correct'
           : 'Incorrect';
-      if (!_isPractice) {
-        _blockTimer = Timer(widget.protocol.scoredDuration, _complete);
-      }
     } else {
       _trials.add(trial);
       _scoredIndex++;
@@ -123,6 +131,9 @@ final class _FlankerScreenState extends State<FlankerScreen>
         : widget.protocol.interTrialInterval;
     _timer = Timer(pause, () {
       _practiceFeedback = null;
+      if (wasPractice && !_isPractice) {
+        _blockTimer = Timer(widget.protocol.scoredDuration, _complete);
+      }
       _next();
     });
   }
@@ -153,16 +164,21 @@ final class _FlankerScreenState extends State<FlankerScreen>
     if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _abort() async {
-    if (_finished || _attempt == null) return;
-    _finished = true;
+  Future<void> _abort([String reason = 'app_interrupted']) async {
+    _pendingAbortReason ??= reason;
+    if (_finished) return;
     _timer?.cancel();
     _blockTimer?.cancel();
+    if (_attempt == null) {
+      await _restore();
+      return;
+    }
+    _finished = true;
     await widget.controller.abortAssessment(
       TaskKind.flanker,
       EmaPeriod.evening,
       attemptId: _attempt!,
-      reason: 'app_interrupted',
+      reason: _pendingAbortReason!,
     );
     await _restore();
   }
@@ -172,15 +188,18 @@ final class _FlankerScreenState extends State<FlankerScreen>
       : Future<void>.value();
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) unawaited(_abort());
+    if (state != AppLifecycleState.resumed) {
+      unawaited(_abort('app_interrupted'));
+    }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _blockTimer?.cancel();
-    if (!_finished) unawaited(_abort());
+    if (!_finished) unawaited(_abort('screen_closed'));
     super.dispose();
   }
 

@@ -260,6 +260,11 @@ void main() {
     expect(engine.batteryProgress(EmaPeriod.morning).nextTask, TaskKind.pvt);
 
     final attempt = await engine.startTask(TaskKind.pvt, EmaPeriod.morning);
+    final started = (await repository.events(
+      type: EventType.taskStarted,
+    )).single;
+    expect(started.payload['instrument_version'], 'pvt-b-v1');
+    expect(started.payload['scoring_version'], 'pvt-summary-v1');
     expect(engine.batteryProgress(EmaPeriod.morning).nextTask, TaskKind.pvt);
     await engine.completeTask(
       TaskKind.pvt,
