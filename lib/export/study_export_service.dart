@@ -282,6 +282,7 @@ final class StudyExportService implements StudyExporter {
       'coverage': <StudyEvent>[],
       'sensing': <StudyEvent>[],
       'study': <StudyEvent>[],
+      'tasks': <StudyEvent>[],
     };
     for (final event in snapshot.events) {
       grouped[_domain(event.type)]!.add(event);
@@ -311,12 +312,42 @@ final class StudyExportService implements StudyExporter {
       _eventCsv(snapshot.events, <EventType>{EventType.permissionChanged}),
     );
     files['tables/sensing.csv'] = utf8.encode(_sensingCsv(snapshot.events));
+    files['tables/pvt_sessions.csv'] = utf8.encode(
+      _sessionCsv(snapshot.events, EventType.pvtCompleted),
+    );
+    files['tables/pvt_trials.csv'] = utf8.encode(
+      _trialCsv(snapshot.events, EventType.pvtCompleted),
+    );
+    files['tables/flanker_sessions.csv'] = utf8.encode(
+      _sessionCsv(snapshot.events, EventType.flankerCompleted),
+    );
+    files['tables/flanker_trials.csv'] = utf8.encode(
+      _trialCsv(snapshot.events, EventType.flankerCompleted),
+    );
+    files['tables/cbi_s_responses.csv'] = utf8.encode(
+      _cbiResponsesCsv(snapshot.events),
+    );
+    files['tables/cbi_s_scores.csv'] = utf8.encode(
+      _sessionCsv(snapshot.events, EventType.cbiSSubmitted),
+    );
+    files['tables/task_attempts.csv'] = utf8.encode(
+      _eventCsv(snapshot.events, <EventType>{
+        EventType.taskStarted,
+        EventType.taskAborted,
+      }),
+    );
     files['data_dictionary.csv'] = utf8.encode(_dataDictionaryCsv());
     return files;
   }
 
   static String _domain(EventType type) => switch (type) {
     EventType.emaSubmitted || EventType.emaMissed => 'ema',
+    EventType.taskStarted ||
+    EventType.taskAborted ||
+    EventType.questionnaireDraftSaved ||
+    EventType.pvtCompleted ||
+    EventType.flankerCompleted ||
+    EventType.cbiSSubmitted => 'tasks',
     EventType.labStarted || EventType.labEnded => 'lab',
     EventType.permissionChanged || EventType.collectionHealth => 'coverage',
     EventType.screen ||
@@ -446,6 +477,103 @@ final class StudyExportService implements StudyExporter {
     return '${rows.join('\n')}\n';
   }
 
+  static List<Object?> _assessmentBase(StudyEvent event) => <Object?>[
+    event.id,
+    event.deploymentId,
+    event.payload['attempt_id'],
+    event.payload['ordinal_day'] ?? event.studyDay + 8,
+    event.payload['relative_day'] ?? event.studyDay,
+    event.payload['period'],
+    event.sourceTime.sourceIso8601,
+    event.sourceTime.utcTimestamp.toIso8601String(),
+    event.sourceTime.sourceOffsetMinutes,
+    event.schemaVersion,
+    event.payload['instrument_version'],
+    event.payload['summary_version'] ?? event.payload['scoring_version'],
+  ];
+
+  static const List<String> _assessmentHeader = <String>[
+    'event_id',
+    'deployment_id',
+    'attempt_id',
+    'ordinal_day',
+    'relative_day',
+    'period',
+    'source_timestamp',
+    'utc_timestamp',
+    'source_offset_minutes',
+    'schema_version',
+    'instrument_version',
+    'scoring_version',
+  ];
+
+  static String _sessionCsv(List<StudyEvent> events, EventType type) {
+    final rows = <String>[
+      <String>[..._assessmentHeader, 'summary_json'].map(_csv).join(','),
+    ];
+    for (final event in events.where((event) => event.type == type)) {
+      rows.add(
+        <Object?>[
+          ..._assessmentBase(event),
+          _canonicalJson(
+            event.payload['summary'] ??
+                event.payload['scores'] ??
+                <String, Object?>{},
+          ),
+        ].map(_csv).join(','),
+      );
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _trialCsv(List<StudyEvent> events, EventType type) {
+    final rows = <String>[
+      <String>[
+        ..._assessmentHeader,
+        'trial_index',
+        'trial_json',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where((event) => event.type == type)) {
+      final trials = event.payload['trials'];
+      if (trials is! List<Object?>) continue;
+      for (var index = 0; index < trials.length; index++) {
+        rows.add(
+          <Object?>[
+            ..._assessmentBase(event),
+            index + 1,
+            _canonicalJson(trials[index]),
+          ].map(_csv).join(','),
+        );
+      }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _cbiResponsesCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[..._assessmentHeader, 'item_id', 'response'].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => event.type == EventType.cbiSSubmitted,
+    )) {
+      final responses = event.payload['responses'];
+      if (responses is! Map<Object?, Object?>) continue;
+      final keys = responses.keys.cast<String>().toList()
+        ..sort((a, b) => int.parse(a).compareTo(int.parse(b)));
+      for (final key in keys) {
+        rows.add(
+          <Object?>[
+            ..._assessmentBase(event),
+            'cbi_s_${int.parse(key).toString().padLeft(2, '0')}',
+            responses[key],
+          ].map(_csv).join(','),
+        );
+      }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
   static String _unitForMetric(String metric) => switch (metric) {
     'level_percent' => 'percent',
     'duration_seconds' => 'seconds',
@@ -456,12 +584,41 @@ final class StudyExportService implements StudyExporter {
   static String _dataDictionaryCsv() {
     final rows = <List<String>>[
       <String>['file', 'column', 'description', 'allowed_values_or_unit'],
-      <String>['tables/ema.csv', 'score', 'Participant EMA response', '0-10'],
+      <String>[
+        'tables/ema.csv',
+        'score',
+        'Participant EMA response',
+        'schema 1-2: 0-10; schema 3: 1-7',
+      ],
       <String>[
         'tables/ema.csv',
         'schema_version',
         'Questionnaire schema used for this response',
-        '1 or 2',
+        '1, 2, or 3',
+      ],
+      <String>[
+        'tables/pvt_trials.csv',
+        'trial_json',
+        'Raw PVT trial',
+        'milliseconds and classification',
+      ],
+      <String>[
+        'tables/flanker_trials.csv',
+        'trial_json',
+        'Raw Flanker trial',
+        'milliseconds, condition, accuracy',
+      ],
+      <String>[
+        'tables/cbi_s_scores.csv',
+        'summary_json',
+        'CBI-S primary and exploratory scores',
+        '0-100',
+      ],
+      <String>[
+        'tables/task_attempts.csv',
+        'payload_json',
+        'Task start or abort record',
+        'versioned JSON',
       ],
       <String>[
         'tables/sensing.csv',

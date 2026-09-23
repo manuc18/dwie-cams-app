@@ -49,6 +49,7 @@ void main() {
           type: EventType.emaSubmitted,
           sourceTime: SourceTimestamp.parse('2026-12-01T19:00:00+05:30'),
           appVersion: '1.1.0',
+          schemaVersion: 2,
           payload: EmaResponse(
             period: EmaPeriod.morning,
             scores: const <String, int>{
@@ -109,8 +110,8 @@ void main() {
     expect(verified.manifest['participant_id'], 'DWIE-P001');
     expect(verified.manifest['deployment_id'], 'deployment-1');
     expect(verified.manifest['protocol_version'], '1.0');
-    expect(verified.manifest['schema_version'], 2);
-    expect(verified.manifest['schema_versions'], <Object?>[1, 2]);
+    expect(verified.manifest['schema_version'], 3);
+    expect(verified.manifest['schema_versions'], <Object?>[1, 2, 3]);
     expect(
       verified.files.keys,
       containsAll(<String>[
@@ -118,6 +119,13 @@ void main() {
         'events/coverage.ndjson',
         'tables/ema.csv',
         'tables/lab_markers.csv',
+        'tables/pvt_sessions.csv',
+        'tables/pvt_trials.csv',
+        'tables/flanker_sessions.csv',
+        'tables/flanker_trials.csv',
+        'tables/cbi_s_responses.csv',
+        'tables/cbi_s_scores.csv',
+        'tables/task_attempts.csv',
         'tables/coverage.csv',
         'tables/permissions.csv',
         'tables/sensing.csv',
