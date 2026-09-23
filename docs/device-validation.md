@@ -2,7 +2,7 @@
 
 Validation date: 23 September 2026
 
-Application source commit: `7839223` (DWIE Study `1.2.0+3`)
+Application source commit: `f2b1b72` (DWIE Study `1.2.0+3`)
 
 Sample data only: `DWIE-P001` / emulator fixtures
 
@@ -12,13 +12,13 @@ Sample data only: `DWIE-P001` / emulator fixtures
 |---|---|---|
 | Dart formatting | Pass | `dart format --output=none --set-exit-if-changed` |
 | Static analysis | Pass | `flutter analyze` reports no issues |
-| Host behavior suite | Pass | 80 tests; includes the exact 15-day battery matrix, 1–7 EMA, PVT, Flanker, CBI-S, encryption, minimization, UI, authentication, readable export, reminders, startup, and restart recovery |
+| Host behavior suite | Pass | 84 tests; includes the exact 15-day battery matrix, 1–7 EMA, PVT, Flanker, CBI-S, encryption, minimization, UI, authentication, readable reproducible export, reminders, prerequisite gating, startup, and restart recovery |
 | Compact UI layout | Pass | 360×640 Today golden renders without framework/overflow exceptions |
 | Android recovery integration | Pass | Enrollment, EMA state, and collection intent recovered after restart on the `small_phone` ARM64 emulator |
 | Controller sensing lifecycle integration | Pass | Active collection resumed idempotently and stopped during disposal on the emulator |
 | Signed universal release build | Pass | Package `org.dwie.research.dwie_cams_app`, version code `3`, version name `1.2.0` |
 | APK signature | Pass | One 3072-bit RSA signer; APK Signature Scheme v2; certificate SHA-256 `49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee` |
-| APK SHA-256 | Pass | `ede3ffa732b275b80c580b40c1b0153782f5b86199bc5c1b3b3eec6b0142621f` |
+| APK SHA-256 | Pass | `6851ae2cbc6b02e28e303c04208c2ef02d58d06a4b0094e59c85348421cba7fc` |
 | Signed upgrade install | Pass (emulator) | Installed 1.1.0+2, then installed 1.2.0+3 with `adb install -r`; Android retained the original first-install time and reported the newer update time |
 | Cold and icon launch | Pass (emulator) | Android 16/API 36 `sdk gphone64 arm64`; force-stop plus launcher intent started `.MainActivity`, made it top-resumed, and left the process alive |
 | Physical Android CAMS lifecycle | Not run | A real study phone was not attached; OEM background behavior and actual sensor output remain device-validation tasks |
