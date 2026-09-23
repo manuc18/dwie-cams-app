@@ -216,6 +216,13 @@ final class AppController extends ChangeNotifier {
     });
   }
 
+  Future<void> saveEmaDraft(EmaPeriod period, Map<String, int> scores) async {
+    await engine?.saveQuestionnaireDraft(period, scores);
+  }
+
+  Map<String, int> latestEmaDraft(EmaPeriod period) =>
+      engine?.latestQuestionnaireDraft(period) ?? <String, int>{};
+
   Future<void> startLabSession() async {
     final activeEngine = engine;
     if (activeEngine == null) {

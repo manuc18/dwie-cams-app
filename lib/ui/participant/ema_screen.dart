@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../study/ema_instrument.dart';
 import '../../study/study_models.dart';
+import '../common/discrete_response_slider.dart';
 
 final class EmaScreen extends StatefulWidget {
   const EmaScreen({required this.controller, required this.period, super.key});
@@ -19,6 +22,16 @@ final class _EmaScreenState extends State<EmaScreen> {
   final Map<String, int> _answers = <String, int>{};
 
   EmaInstrument get _instrument => EmaInstrument.forPeriod(widget.period);
+
+  @override
+  void initState() {
+    super.initState();
+    _answers.addAll(widget.controller.latestEmaDraft(widget.period));
+    final unanswered = _instrument.questions.indexWhere(
+      (question) => !_answers.containsKey(question.id),
+    );
+    _step = unanswered < 0 ? _instrument.questions.length : unanswered;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -46,32 +59,14 @@ final class _EmaScreenState extends State<EmaScreen> {
         const SizedBox(height: 12),
         Text(question.prompt, style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: <Widget>[
-            Flexible(child: Text('0  ${question.lowLabel}')),
-            const SizedBox(width: 16),
-            Flexible(
-              child: Text(
-                '10  ${question.highLabel}',
-                textAlign: TextAlign.end,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (var value = 0; value <= 10; value++)
-              ChoiceChip(
-                label: Text('$value'),
-                selected: _answers[question.id] == value,
-                onSelected: (_) =>
-                    setState(() => _answers[question.id] = value),
-              ),
-          ],
+        const SizedBox(height: 28),
+        DiscreteResponseSlider(
+          scale: question.scale,
+          value: _answers[question.id],
+          onChanged: (value) {
+            setState(() => _answers[question.id] = value);
+            unawaited(widget.controller.saveEmaDraft(widget.period, _answers));
+          },
         ),
         const SizedBox(height: 40),
         FilledButton(
@@ -84,6 +79,11 @@ final class _EmaScreenState extends State<EmaScreen> {
                 : 'Next',
           ),
         ),
+        if (_step > 0)
+          TextButton(
+            onPressed: () => setState(() => _step -= 1),
+            child: const Text('Back'),
+          ),
       ],
     );
   }

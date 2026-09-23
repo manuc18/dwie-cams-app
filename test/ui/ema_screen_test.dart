@@ -59,17 +59,19 @@ void main() {
       find.text('How mentally fatigued do you feel right now?'),
       findsOneWidget,
     );
-    expect(find.text('0  Not at all'), findsOneWidget);
-    expect(find.text('10  Extremely'), findsOneWidget);
+    expect(find.text('1  Not at all'), findsOneWidget);
+    expect(find.text('7  Extremely'), findsOneWidget);
     var next = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Next'),
     );
     expect(next.onPressed, isNull);
 
-    for (final value in <String>['4', '3', '5', '7', '8']) {
-      await tester.tap(find.widgetWithText(ChoiceChip, value));
+    for (final value in <int>[4, 3, 5, 7, 6]) {
+      tester
+          .widget<Slider>(find.byKey(const Key('response-slider')))
+          .onChanged!(value.toDouble());
       await tester.pump();
-      final label = value == '8' ? 'Review answers' : 'Next';
+      final label = value == 6 ? 'Review answers' : 'Next';
       await tester.tap(find.widgetWithText(FilledButton, label));
       await tester.pumpAndSettle();
     }

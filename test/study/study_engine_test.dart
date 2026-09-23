@@ -51,7 +51,7 @@ void main() {
         'stress_now': 3,
         'emotional_drain_now': 5,
         'sleep_quality_last_night': 7,
-        'capability_for_demands_today': 8,
+        'capability_for_demands_today': 6,
       },
     );
 
@@ -70,42 +70,45 @@ void main() {
     expect(stored.payload['responses'], response.scores);
   });
 
-  test('rejects EMA after the window and values outside zero to ten', () async {
-    await buildEngine('2026-12-01T11:01:00+05:30');
+  test(
+    'rejects EMA after the window and values outside one to seven',
+    () async {
+      await buildEngine('2026-12-01T11:01:00+05:30');
 
-    await expectLater(
-      engine.submitEma(
-        EmaResponse(
-          period: EmaPeriod.morning,
-          scores: const <String, int>{
-            'mental_fatigue_now': 4,
-            'stress_now': 3,
-            'emotional_drain_now': 5,
-            'sleep_quality_last_night': 7,
-            'capability_for_demands_today': 8,
-          },
+      await expectLater(
+        engine.submitEma(
+          EmaResponse(
+            period: EmaPeriod.morning,
+            scores: const <String, int>{
+              'mental_fatigue_now': 4,
+              'stress_now': 3,
+              'emotional_drain_now': 5,
+              'sleep_quality_last_night': 7,
+              'capability_for_demands_today': 6,
+            },
+          ),
         ),
-      ),
-      throwsA(isA<EmaWindowClosedException>()),
-    );
+        throwsA(isA<EmaWindowClosedException>()),
+      );
 
-    currentTime = SourceTimestamp.parse('2026-12-01T18:30:00+05:30');
-    await expectLater(
-      engine.submitEma(
-        EmaResponse(
-          period: EmaPeriod.evening,
-          scores: const <String, int>{
-            'mental_demand_day': 11,
-            'stress_day': 3,
-            'mental_fatigue_now': 5,
-            'emotional_drain_after_activities': 7,
-            'detachment_from_work_study': 2,
-          },
+      currentTime = SourceTimestamp.parse('2026-12-01T18:30:00+05:30');
+      await expectLater(
+        engine.submitEma(
+          EmaResponse(
+            period: EmaPeriod.evening,
+            scores: const <String, int>{
+              'mental_demand_day': 11,
+              'stress_day': 3,
+              'mental_fatigue_now': 5,
+              'emotional_drain_after_activities': 7,
+              'detachment_from_work_study': 2,
+            },
+          ),
         ),
-      ),
-      throwsA(isA<InvalidEmaResponseException>()),
-    );
-  });
+        throwsA(isA<InvalidEmaResponseException>()),
+      );
+    },
+  );
 
   test('requires exactly the selected period question identifiers', () async {
     await buildEngine('2026-12-01T19:00:00+05:30');

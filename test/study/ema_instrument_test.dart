@@ -24,6 +24,9 @@ void main() {
     expect(questions[3].highLabel, 'Very well');
     expect(questions[4].lowLabel, 'Not at all capable');
     expect(questions[4].highLabel, 'Completely capable');
+    expect(questions.first.scale.values, <int>[1, 2, 3, 4, 5, 6, 7]);
+    expect(EmaInstrument.sleepScale.labelFor(4), 'Neither poorly nor well');
+    expect(EmaInstrument.capabilityScale.labelFor(7), 'Completely capable');
   });
 
   test('evening instrument exposes approved questions and score direction', () {
@@ -45,5 +48,9 @@ void main() {
     ]);
     expect(questions.first.lowLabel, 'Not at all');
     expect(questions.first.highLabel, 'Extremely');
+    expect(
+      questions.every((question) => question.scale.values.length == 7),
+      isTrue,
+    );
   });
 }

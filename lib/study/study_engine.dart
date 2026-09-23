@@ -78,8 +78,53 @@ final class StudyEngine {
     await _append(EventType.emaSubmitted, timestamp, <String, Object?>{
       'date': _dateToken(timestamp.localCalendarDate),
       ..._taskContext(plan, TaskKind.ema),
+      'instrument_version': 'ema-v3',
+      'anchors': <String, Object?>{
+        for (final question in EmaInstrument.forPeriod(
+          response.period,
+        ).questions)
+          question.id: <String, String>{
+            'low': question.lowLabel,
+            'high': question.highLabel,
+          },
+      },
       ...response.toJson(),
     });
+  }
+
+  Future<void> saveQuestionnaireDraft(
+    EmaPeriod period,
+    Map<String, int> scores,
+  ) async {
+    _assertInitialized();
+    final timestamp = _now();
+    final plan = _planFor(timestamp, period);
+    await _append(
+      EventType.questionnaireDraftSaved,
+      timestamp,
+      <String, Object?>{
+        ..._taskContext(plan, TaskKind.ema),
+        'instrument_version': 'ema-v3',
+        'responses': Map<String, int>.from(scores),
+      },
+    );
+  }
+
+  Map<String, int> latestQuestionnaireDraft(EmaPeriod period) {
+    _assertInitialized();
+    final plan = _planFor(_now(), period);
+    for (final event in _events.reversed) {
+      if (event.type == EventType.emaSubmitted &&
+          event.payload['plan_id'] == plan.id)
+        return <String, int>{};
+      if (event.type == EventType.questionnaireDraftSaved &&
+          event.payload['plan_id'] == plan.id) {
+        final raw = event.payload['responses'];
+        if (raw is Map<Object?, Object?>)
+          return raw.map((key, value) => MapEntry(key as String, value as int));
+      }
+    }
+    return <String, int>{};
   }
 
   BatteryProgress batteryProgress(EmaPeriod period) {
@@ -352,7 +397,7 @@ final class StudyEngine {
     final actual = response.scores.keys.toSet();
     if (actual.difference(expected).isNotEmpty ||
         expected.difference(actual).isNotEmpty ||
-        response.scores.values.any((int value) => value < 0 || value > 10)) {
+        response.scores.values.any((int value) => value < 1 || value > 7)) {
       throw const InvalidEmaResponseException();
     }
   }
