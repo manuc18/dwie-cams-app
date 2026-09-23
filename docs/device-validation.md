@@ -2,7 +2,7 @@
 
 Validation date: 23 September 2026
 
-Application source: DWIE Study `1.2.0+3` release candidate
+Application source commit: `7839223` (DWIE Study `1.2.0+3`)
 
 Sample data only: `DWIE-P001` / emulator fixtures
 
