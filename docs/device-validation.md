@@ -12,20 +12,23 @@ Sample data only: `DWIE-P001` / emulator fixtures
 |---|---|---|
 | Dart formatting | Pass | `dart format --output=none --set-exit-if-changed` |
 | Static analysis | Pass | `flutter analyze` reports no issues |
-| Host behavior suite | Pending final release run | Must include the 15-day matrix, EMA, PVT-B, Flanker, CBI-S, lab flow, encrypted schema-4 export, sensing derivation, migration, startup, and recovery |
+| Host behavior suite | Pass | 122 tests; includes the 15-day matrix, EMA, PVT-B, Flanker, CBI-S, lab flow, encrypted schema-4 export, sensing derivation, migration, startup, and recovery |
+| Complete participant protocol scenario | Pass (host) | Enrollment with degraded permissions, interrupted-task recovery, regular/CBI-S/Flanker batteries, laboratory flow, and authenticated export all passed |
+| Android-directed participant protocol scenario | Not run | `flutter test integration_test/participant_protocol_test.dart` requires a connected Android device; none was available on 27 September 2026 |
 | Compact UI layout | Pass | 360×640 Today golden renders without framework/overflow exceptions |
-| Android recovery integration | Pass | Enrollment, EMA state, and collection intent recovered after restart on the `small_phone` ARM64 emulator |
-| Controller sensing lifecycle integration | Pass | Active collection resumed idempotently and stopped during disposal on the emulator |
-| Signed universal release build | Pending final release run | Verify package `org.dwie.research.dwie_cams_app`, version code `4`, version name `1.3.0` |
-| APK signature | Pending final release run | Must use the permanent study signer and match the recorded certificate fingerprint |
-| APK SHA-256 | Pending final release run | Record after the final APK is built |
+| Android debug build | Pass | `build/app/outputs/flutter-apk/app-debug.apk` built successfully |
+| Android recovery integration | Prior emulator evidence | Enrollment, EMA state, and collection intent recovered after restart on the `small_phone` ARM64 emulator; rerun is pending for this release |
+| Controller sensing lifecycle integration | Prior emulator evidence | Active collection resumed idempotently and stopped during disposal on the emulator; rerun is pending for this release |
+| Signed universal release build | Pass | Package `org.dwie.research.dwie_cams_app`, version code `4`, version name `1.3.0`; 60.4 MB universal APK |
+| APK signature | Pass | One 3072-bit RSA signer; APK Signature Scheme v2; certificate SHA-256 `49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee` |
+| APK SHA-256 | Pass | `35f7b85629eaac501e38798a79a1eab852f5e9e1c8bb0fac79041cd3ce1baada` |
 | Signed upgrade install | Pending physical validation | Install 1.3.0+4 over the prior production-signed build and verify all encrypted records remain |
-| Cold and icon launch | Pass (emulator) | Android 16/API 36 `sdk gphone64 arm64`; force-stop plus launcher intent started `.MainActivity`, made it top-resumed, and left the process alive |
+| Cold and icon launch | Prior emulator evidence | Android 16/API 36 `sdk gphone64 arm64`; rerun is pending for this release |
 | Physical Android CAMS lifecycle | Not run | A real study phone was not attached; OEM background behavior and actual sensor output remain device-validation tasks |
 
 The generated visual fixture is stored at `test/visual/goldens/participant_today_360x640.png`. Flutter’s test font renders glyph blocks in the golden; the test is used for layout geometry and overflow detection, not typography approval.
 
-A direct screenshot from the signed release running on the Android emulator is stored at `docs/dwie-live-onboarding.png`.
+A prior emulator screenshot is stored at `docs/dwie-live-onboarding.png`; it is a visual reference, not device evidence for 1.3.0+4.
 
 ## Physical study-device matrix
 
@@ -66,6 +69,7 @@ Device-only command once an emulator/device is available:
 
 ```bash
 flutter test integration_test/cams_lifecycle_test.dart -d <android-device-id>
+flutter test integration_test/participant_protocol_test.dart -d <android-device-id>
 ```
 
 Record Android version, device manufacturer/model, app build hash, each granted/denied permission, background duration, and any OEM-specific battery settings alongside the result.

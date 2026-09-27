@@ -5,16 +5,19 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repository_root="$(cd "$script_dir/.." && pwd)"
 cd "$repository_root"
 
+flutter_bin="${DWIE_FLUTTER_BIN:-flutter}"
+dart_bin="${DWIE_DART_BIN:-dart}"
+
 if [[ ! -f android/key.properties ]]; then
   echo "Missing android/key.properties. See docs/firebase-app-distribution.md." >&2
   exit 2
 fi
 
-flutter pub get
-dart format --output=none --set-exit-if-changed lib test integration_test tool
-flutter analyze
-flutter test
-flutter build apk --release
+"$flutter_bin" pub get
+"$dart_bin" format --output=none --set-exit-if-changed lib test integration_test tool
+"$flutter_bin" analyze
+"$flutter_bin" test
+"$flutter_bin" build apk --release
 
 apk_path="$repository_root/build/app/outputs/flutter-apk/app-release.apk"
 if [[ ! -f "$apk_path" ]]; then
