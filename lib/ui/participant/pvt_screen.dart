@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../../app/app_controller.dart';
 import '../../study/pvt.dart';
 import '../../study/study_models.dart';
@@ -13,12 +15,14 @@ final class PvtScreen extends StatefulWidget {
     required this.period,
     this.protocol = PvtProtocol.standard,
     this.lockOrientation = true,
+    this.monotonicNowMs,
     super.key,
   });
   final AppController controller;
   final EmaPeriod period;
   final PvtProtocol protocol;
   final bool lockOrientation;
+  final int Function()? monotonicNowMs;
   @override
   State<PvtScreen> createState() => _PvtScreenState();
 }
@@ -27,23 +31,33 @@ final class _PvtScreenState extends State<PvtScreen>
     with WidgetsBindingObserver {
   final _random = Random();
   final _trials = <PvtTrial>[];
-  Timer? _timer;
+  Timer? _transitionTimer;
   Timer? _phaseTimer;
-  Stopwatch? _targetWatch;
-  final Stopwatch _sessionWatch = Stopwatch();
+  Timer? _counterTimer;
+  final Stopwatch _monotonicWatch = Stopwatch();
   String? _attemptId;
   int? _plannedDelayMs;
   int? _targetOnsetMonotonicMs;
+  int? _sessionStartMonotonicMs;
   bool _practice = true, _target = false, _finished = false;
+  bool _trialInProgress = false, _scoredExpired = false;
   bool _disposed = false;
   String? _pendingAbortReason;
-  String _feedback = 'Tap only when the circle appears';
+  String? _panelText;
+  String _feedback = 'Press only when the counter appears';
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _monotonicWatch.start();
     unawaited(_start());
   }
+
+  int get _nowMonotonicMs =>
+      widget.monotonicNowMs?.call() ?? _monotonicWatch.elapsedMilliseconds;
+
+  int get _sessionElapsedMs =>
+      _nowMonotonicMs - (_sessionStartMonotonicMs ?? _nowMonotonicMs);
 
   Future<void> _start() async {
     if (widget.lockOrientation) {
@@ -64,27 +78,43 @@ final class _PvtScreenState extends State<PvtScreen>
       await _abort(_pendingAbortReason ?? 'screen_closed');
       return;
     }
-    _sessionWatch.start();
+    _sessionStartMonotonicMs = _nowMonotonicMs;
     _schedule();
     _phaseTimer = Timer(widget.protocol.practiceDuration, _beginScoredBlock);
   }
 
   void _beginScoredBlock() {
     if (!mounted || _finished) return;
-    _timer?.cancel();
-    _targetWatch?.stop();
+    _transitionTimer?.cancel();
+    _counterTimer?.cancel();
     _trials.clear();
+    _sessionStartMonotonicMs = _nowMonotonicMs;
     setState(() {
       _practice = false;
       _target = false;
-      _feedback = 'Tap only when the circle appears';
+      _trialInProgress = false;
+      _scoredExpired = false;
+      _panelText = null;
+      _feedback = 'Press only when the counter appears';
     });
     _schedule();
-    _phaseTimer = Timer(widget.protocol.scoredDuration, _complete);
+    _phaseTimer = Timer(widget.protocol.scoredDuration, _expireScoredBlock);
+  }
+
+  void _expireScoredBlock() {
+    if (_finished) return;
+    _scoredExpired = true;
+    if (!_trialInProgress) unawaited(_complete());
   }
 
   void _schedule() {
-    _timer?.cancel();
+    _transitionTimer?.cancel();
+    _counterTimer?.cancel();
+    if (_finished) return;
+    if (!_practice && _scoredExpired) {
+      unawaited(_complete());
+      return;
+    }
     final delay =
         widget.protocol.minimumDelay.inMilliseconds +
         _random.nextInt(
@@ -94,17 +124,38 @@ final class _PvtScreenState extends State<PvtScreen>
         );
     _plannedDelayMs = delay;
     _targetOnsetMonotonicMs = null;
-    _timer = Timer(Duration(milliseconds: delay), () {
+    _trialInProgress = true;
+    if (mounted) {
+      setState(() {
+        _target = false;
+        _panelText = null;
+        _feedback = 'Wait for the counter';
+      });
+    }
+    _transitionTimer = Timer(Duration(milliseconds: delay), () {
       if (!mounted || _finished) return;
-      _targetOnsetMonotonicMs = _sessionWatch.elapsedMilliseconds;
-      _targetWatch = Stopwatch()..start();
+      _targetOnsetMonotonicMs = _sessionElapsedMs;
       setState(() {
         _target = true;
-        _feedback = 'TAP';
+        _panelText = '000';
+        _feedback = 'Press now';
       });
-      _timer = Timer(
+      _counterTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        if (!mounted || !_target || _finished) return;
+        setState(() {
+          _panelText = (_sessionElapsedMs - _targetOnsetMonotonicMs!)
+              .toString()
+              .padLeft(3, '0');
+        });
+      });
+      _transitionTimer = Timer(
         widget.protocol.responseTimeout,
-        () => _record(_trial(PvtClassification.omission)),
+        () => _record(
+          _trial(
+            PvtClassification.omission,
+            responseMs: widget.protocol.responseTimeout.inMilliseconds,
+          ),
+        ),
       );
     });
   }
@@ -115,17 +166,19 @@ final class _PvtScreenState extends State<PvtScreen>
       _record(_trial(PvtClassification.falseStart));
       return;
     }
-    final ms = _targetWatch!.elapsedMilliseconds;
+    final ms = _sessionElapsedMs - _targetOnsetMonotonicMs!;
     _record(_trial(PvtClassifier.classify(responseMs: ms), responseMs: ms));
   }
 
   PvtTrial _trial(PvtClassification classification, {int? responseMs}) {
     final timestamp = widget.controller.currentTimestamp;
     return PvtTrial(
+      trialIndex: _practice ? null : _trials.length + 1,
       responseMs: responseMs,
       classification: classification,
       delayMs: _plannedDelayMs,
       targetOnsetMonotonicMs: _targetOnsetMonotonicMs,
+      responseMonotonicMs: _sessionElapsedMs,
       sourceTimestamp: timestamp.sourceIso8601,
       utcTimestamp: timestamp.utcTimestamp.toIso8601String(),
       sourceOffsetMinutes: timestamp.sourceOffsetMinutes,
@@ -133,12 +186,14 @@ final class _PvtScreenState extends State<PvtScreen>
   }
 
   void _record(PvtTrial trial) {
-    _timer?.cancel();
-    _targetWatch?.stop();
+    _transitionTimer?.cancel();
+    _counterTimer?.cancel();
     if (!_practice) _trials.add(trial);
+    _trialInProgress = false;
     if (!mounted) return;
     setState(() {
       _target = false;
+      _panelText = trial.responseMs?.toString();
       _feedback = trial.responseMs == null
           ? trial.classification.name
           : '${trial.responseMs} ms';
@@ -146,14 +201,15 @@ final class _PvtScreenState extends State<PvtScreen>
     final feedback = trial.classification == PvtClassification.falseStart
         ? widget.protocol.falseStartFeedback
         : widget.protocol.responseFeedback;
-    _timer = Timer(feedback, _schedule);
+    _transitionTimer = Timer(feedback, _schedule);
   }
 
   Future<void> _complete() async {
     if (_finished || _attemptId == null) return;
     _finished = true;
-    _timer?.cancel();
+    _transitionTimer?.cancel();
     _phaseTimer?.cancel();
+    _counterTimer?.cancel();
     final result = PvtSessionResult(_trials);
     await widget.controller.completeAssessment(
       TaskKind.pvt,
@@ -162,7 +218,12 @@ final class _PvtScreenState extends State<PvtScreen>
       payload: <String, Object?>{
         'instrument_version': 'pvt-b-v1',
         'summary_version': 'pvt-summary-v1',
+        'minimum_valid_response_ms': widget.protocol.minimumValidResponseMs,
         'lapse_threshold_ms': widget.protocol.lapseThresholdMs,
+        'response_timeout_ms': widget.protocol.responseTimeout.inMilliseconds,
+        'response_feedback_ms': widget.protocol.responseFeedback.inMilliseconds,
+        'blank_delay_min_ms': widget.protocol.minimumDelay.inMilliseconds,
+        'blank_delay_max_ms': widget.protocol.maximumDelay.inMilliseconds,
         'trials': result.trials.map((t) => t.toJson()).toList(),
         'summary': result.summary.toJson(),
       },
@@ -174,8 +235,9 @@ final class _PvtScreenState extends State<PvtScreen>
   Future<void> _abort(String reason) async {
     _pendingAbortReason ??= reason;
     if (_finished) return;
-    _timer?.cancel();
+    _transitionTimer?.cancel();
     _phaseTimer?.cancel();
+    _counterTimer?.cancel();
     if (_attemptId == null) {
       await _restoreOrientation();
       return;
@@ -204,8 +266,9 @@ final class _PvtScreenState extends State<PvtScreen>
   void dispose() {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
+    _transitionTimer?.cancel();
     _phaseTimer?.cancel();
+    _counterTimer?.cancel();
     if (!_finished) unawaited(_abort('screen_closed'));
     super.dispose();
   }
@@ -213,30 +276,68 @@ final class _PvtScreenState extends State<PvtScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
-      child: InkWell(
-        onTap: _tap,
-        child: SizedBox.expand(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Text(_practice ? 'Practice · 10 seconds' : 'PVT · 3 minutes'),
-              const SizedBox(height: 48),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 80),
-                width: _target ? 160 : 90,
-                height: _target ? 160 : 90,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _target
-                      ? Theme.of(context).colorScheme.primary
-                      : Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final panelWidth = min(240.0, constraints.maxWidth * 0.70);
+          final responseWidth = min(280.0, constraints.maxWidth * 0.82);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Text(_practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes'),
+                const SizedBox(height: 36),
+                Container(
+                  key: const Key('pvt-stimulus-panel'),
+                  width: panelWidth,
+                  height: 140,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF7F0000),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: _panelText == null
+                      ? null
+                      : Text(
+                          _panelText!,
+                          key: const Key('pvt-counter'),
+                          style: const TextStyle(
+                            color: Color(0xFFFFEB3B),
+                            fontFamily: 'monospace',
+                            fontSize: 48,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
-              ),
-              const SizedBox(height: 36),
-              Text(_feedback, style: Theme.of(context).textTheme.titleLarge),
-            ],
-          ),
-        ),
+                const SizedBox(height: 32),
+                SizedBox(
+                  key: const Key('pvt-response-area'),
+                  width: responseWidth,
+                  height: 72,
+                  child: FilledButton(
+                    key: const Key('pvt-response-button'),
+                    onPressed: _tap,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF087F78),
+                      foregroundColor: Colors.white,
+                      textStyle: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    child: const Text('PRESS'),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  _feedback,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+          );
+        },
       ),
     ),
   );
