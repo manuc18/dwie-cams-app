@@ -158,7 +158,12 @@ final class FlankerTrial {
     required this.correct,
     this.responseMs,
     this.omitted = false,
+    this.trialIndex,
+    this.flankerOnsetMonotonicMs,
     this.stimulusOnsetMonotonicMs,
+    this.responseMonotonicMs,
+    this.interTrialIntervalMs,
+    this.responseDirection,
     this.sourceTimestamp,
     this.utcTimestamp,
     this.sourceOffsetMinutes,
@@ -166,8 +171,11 @@ final class FlankerTrial {
   final FlankerCondition condition;
   final ArrowDirection direction;
   final bool correct, omitted;
-  final int? responseMs;
-  final int? stimulusOnsetMonotonicMs;
+  final int? responseMs, trialIndex;
+  final int? flankerOnsetMonotonicMs;
+  final int? stimulusOnsetMonotonicMs, responseMonotonicMs;
+  final int? interTrialIntervalMs;
+  final ArrowDirection? responseDirection;
   final String? sourceTimestamp, utcTimestamp;
   final int? sourceOffsetMinutes;
   bool get anticipated => responseMs != null && responseMs! < 100;
@@ -183,9 +191,18 @@ final class FlankerTrial {
     'correct': correct,
     'omitted': omitted,
     'anticipated': anticipated,
+    if (trialIndex != null) 'trial_index': trialIndex,
+    if (flankerOnsetMonotonicMs != null)
+      'flanker_onset_monotonic_ms': flankerOnsetMonotonicMs,
     if (responseMs != null) 'response_ms': responseMs,
     if (stimulusOnsetMonotonicMs != null)
       'stimulus_onset_monotonic_ms': stimulusOnsetMonotonicMs,
+    if (responseMonotonicMs != null)
+      'response_monotonic_ms': responseMonotonicMs,
+    if (interTrialIntervalMs != null)
+      'inter_trial_interval_ms': interTrialIntervalMs,
+    if (responseDirection != null)
+      'response_direction': responseDirection!.name,
     if (sourceTimestamp != null) 'source_timestamp': sourceTimestamp,
     if (utcTimestamp != null) 'utc_timestamp': utcTimestamp,
     if (sourceOffsetMinutes != null)

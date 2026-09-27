@@ -7,6 +7,7 @@ import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/pvt.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/ui/participant/participant_home_screen.dart';
+import 'package:dwie_cams_app/ui/participant/flanker_screen.dart';
 import 'package:dwie_cams_app/ui/participant/pvt_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,5 +119,55 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('pvt-stimulus-panel')), findsOneWidget);
     expect(find.byKey(const Key('pvt-response-button')), findsOneWidget);
+  });
+
+  testWidgets('Flanker controls fit a compact landscape Android viewport', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repository = await seededRepository(setupComplete: true);
+    final controller = AppController(
+      repository: repository,
+      sensingService: FakeSensingService(),
+      now: clockAt('2026-12-02T19:00:00+05:30'),
+      newId: sequentialIds(),
+      appVersion: '1.2.0',
+    );
+    await controller.initializeCore();
+    await controller.submitEma(
+      EmaResponse(
+        period: EmaPeriod.evening,
+        scores: const <String, int>{
+          'mental_demand_day': 4,
+          'stress_day': 4,
+          'mental_fatigue_now': 4,
+          'emotional_drain_after_activities': 4,
+          'detachment_from_work_study': 4,
+        },
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(640, 360),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: FlankerScreen(
+            controller: controller,
+            seed: 42,
+            lockOrientation: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('flanker-left-response')), findsOneWidget);
+    expect(find.byKey(const Key('flanker-right-response')), findsOneWidget);
   });
 }
