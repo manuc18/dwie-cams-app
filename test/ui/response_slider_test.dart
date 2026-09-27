@@ -1,0 +1,135 @@
+import 'package:dwie_cams_app/study/ema_instrument.dart';
+import 'package:dwie_cams_app/ui/common/continuous_vas_slider.dart';
+import 'package:dwie_cams_app/ui/common/discrete_response_slider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('discrete slider supports tap and smooth drag from unselected', (
+    tester,
+  ) async {
+    int? value;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: DiscreteResponseSlider(
+                scale: EmaInstrument.standardScale,
+                value: value,
+                onChanged: (next) => setState(() => value = next),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('response-slider-thumb')), findsNothing);
+    expect(
+      tester
+          .getSize(find.byKey(const Key('unselected-response-slider')))
+          .height,
+      64,
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('response-slider-track'))).height,
+      8,
+    );
+    expect(find.byKey(const Key('response-slider-tick-6')), findsOneWidget);
+
+    final control = find.byKey(const Key('response-slider'));
+    final rect = tester.getRect(control);
+    await tester.tapAt(Offset(rect.left + 14, rect.center.dy));
+    await tester.pump();
+    expect(value, 1);
+
+    final gesture = await tester.startGesture(
+      Offset(rect.left + 14, rect.center.dy),
+    );
+    await gesture.moveTo(Offset(rect.right - 14, rect.center.dy));
+    await tester.pump();
+    expect(value, 7);
+    expect(
+      tester.getSize(find.byKey(const Key('response-slider-thumb'))),
+      const Size(28, 28),
+    );
+    await gesture.up();
+  });
+
+  testWidgets('horizontal slider gesture coexists with vertical scrolling', (
+    tester,
+  ) async {
+    int? value;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            body: ListView(
+              children: <Widget>[
+                const SizedBox(height: 300),
+                DiscreteResponseSlider(
+                  scale: EmaInstrument.standardScale,
+                  value: value,
+                  onChanged: (next) => setState(() => value = next),
+                ),
+                const SizedBox(height: 700),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final control = find.byKey(const Key('response-slider'));
+    final before = tester.getTopLeft(control).dy;
+    await tester.drag(control, const Offset(0, -160));
+    await tester.pump();
+    expect(tester.getTopLeft(control).dy, lessThan(before));
+  });
+
+  testWidgets('VAS has no default and reaches both edge values by drag', (
+    tester,
+  ) async {
+    int? value;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: ContinuousVasSlider(
+                leftAnchor: 'Not at all tired',
+                rightAnchor: 'Extremely tired',
+                value: value,
+                markerKey: const Key('marker'),
+                onChanged: (next) => setState(() => value = next),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('marker')), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const Key('vas-slider-touch-region'))).height,
+      64,
+    );
+    expect(tester.getSize(find.byKey(const Key('vas-slider-track'))).height, 8);
+    final rect = tester.getRect(
+      find.byKey(const Key('vas-slider-touch-region')),
+    );
+    final gesture = await tester.startGesture(
+      Offset(rect.center.dx, rect.center.dy),
+    );
+    await gesture.moveTo(Offset(rect.left, rect.center.dy));
+    await tester.pump();
+    expect(value, 0);
+    await gesture.moveTo(Offset(rect.right, rect.center.dy));
+    await tester.pump();
+    expect(value, 100);
+    await gesture.up();
+  });
+}

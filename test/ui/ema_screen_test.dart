@@ -70,9 +70,12 @@ void main() {
     expect(next.onPressed, isNull);
 
     for (final value in <int>[4, 3, 5, 7, 6]) {
-      tester
-          .widget<Slider>(find.byKey(const Key('response-slider')))
-          .onChanged!(value.toDouble());
+      final slider = find.byKey(const Key('response-slider'));
+      final rect = tester.getRect(slider);
+      final fraction = (value - 1) / 6;
+      await tester.tapAt(
+        Offset(rect.left + 14 + (rect.width - 28) * fraction, rect.center.dy),
+      );
       await tester.pump();
       final label = value == 6 ? 'Review answers' : 'Next';
       await tester.tap(find.widgetWithText(FilledButton, label));

@@ -42,6 +42,7 @@ final class _PvtScreenState extends State<PvtScreen>
   bool _practice = true, _target = false, _finished = false;
   bool _trialInProgress = false, _scoredExpired = false;
   bool _disposed = false;
+  bool _started = false, _starting = false, _orientationLocked = false;
   String? _pendingAbortReason;
   String? _panelText;
   String _feedback = 'Press only when the counter appears';
@@ -49,8 +50,6 @@ final class _PvtScreenState extends State<PvtScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _monotonicWatch.start();
-    unawaited(_start());
   }
 
   int get _nowMonotonicMs =>
@@ -60,10 +59,17 @@ final class _PvtScreenState extends State<PvtScreen>
       _nowMonotonicMs - (_sessionStartMonotonicMs ?? _nowMonotonicMs);
 
   Future<void> _start() async {
+    if (_started || _starting || _disposed) return;
+    setState(() {
+      _started = true;
+      _starting = true;
+    });
+    _monotonicWatch.start();
     if (widget.lockOrientation) {
       await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
         DeviceOrientation.portraitUp,
       ]);
+      _orientationLocked = true;
     }
     if (_disposed || _pendingAbortReason != null) {
       await _restoreOrientation();
@@ -81,6 +87,7 @@ final class _PvtScreenState extends State<PvtScreen>
     _sessionStartMonotonicMs = _nowMonotonicMs;
     _schedule();
     _phaseTimer = Timer(widget.protocol.practiceDuration, _beginScoredBlock);
+    if (mounted) setState(() => _starting = false);
   }
 
   void _beginScoredBlock() {
@@ -254,12 +261,12 @@ final class _PvtScreenState extends State<PvtScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
+    if (_started && state != AppLifecycleState.resumed) {
       unawaited(_abort('app_interrupted'));
     }
   }
 
-  Future<void> _restoreOrientation() => widget.lockOrientation
+  Future<void> _restoreOrientation() => _orientationLocked
       ? SystemChrome.setPreferredOrientations(DeviceOrientation.values)
       : Future<void>.value();
   @override
@@ -269,76 +276,112 @@ final class _PvtScreenState extends State<PvtScreen>
     _transitionTimer?.cancel();
     _phaseTimer?.cancel();
     _counterTimer?.cancel();
-    if (!_finished) unawaited(_abort('screen_closed'));
+    if (_started && !_finished) unawaited(_abort('screen_closed'));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final panelWidth = min(240.0, constraints.maxWidth * 0.70);
-          final responseWidth = min(280.0, constraints.maxWidth * 0.82);
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Text(_practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes'),
-                const SizedBox(height: 36),
-                Container(
-                  key: const Key('pvt-stimulus-panel'),
-                  width: panelWidth,
-                  height: 140,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF7F0000),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: _panelText == null
-                      ? null
-                      : Text(
-                          _panelText!,
-                          key: const Key('pvt-counter'),
-                          style: const TextStyle(
-                            color: Color(0xFFFFEB3B),
-                            fontFamily: 'monospace',
-                            fontSize: 48,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 32),
-                SizedBox(
-                  key: const Key('pvt-response-area'),
-                  width: responseWidth,
-                  height: 72,
-                  child: FilledButton(
-                    key: const Key('pvt-response-button'),
-                    onPressed: _tap,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF087F78),
-                      foregroundColor: Colors.white,
-                      textStyle: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    child: const Text('PRESS'),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  _feedback,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
+    body: SafeArea(child: !_started ? _instructions(context) : _task(context)),
+  );
+
+  Widget _instructions(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'PVT-B instructions',
+              style: Theme.of(context).textTheme.headlineMedium,
             ),
-          );
-        },
+            const SizedBox(height: 16),
+            const Text(
+              'This task measures how quickly you respond to a visual signal.',
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              '• Keep your eyes on the centre box.\n'
+              '• Press only when yellow numbers appear.\n'
+              '• Respond as quickly as you can without pressing early.\n'
+              '• You will complete a 10-second practice before the 3-minute task.',
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              key: const Key('pvt-start-practice'),
+              onPressed: _start,
+              child: const Text('Start practice'),
+            ),
+          ],
+        ),
       ),
     ),
+  );
+
+  Widget _task(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final panelWidth = min(240.0, constraints.maxWidth * 0.70);
+      final responseSize = (constraints.maxWidth * 0.30).clamp(96.0, 120.0);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Text(_practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes'),
+            const SizedBox(height: 36),
+            Container(
+              key: const Key('pvt-stimulus-panel'),
+              width: panelWidth,
+              height: 140,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.black,
+                border: Border.all(color: const Color(0xFF8B0000), width: 4),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: _panelText == null
+                  ? null
+                  : Text(
+                      _panelText!,
+                      key: const Key('pvt-counter'),
+                      style: const TextStyle(
+                        color: Color(0xFFFFEB3B),
+                        fontFamily: 'monospace',
+                        fontSize: 48,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 32),
+            SizedBox(
+              key: const Key('pvt-response-area'),
+              width: responseSize,
+              height: responseSize,
+              child: FilledButton(
+                key: const Key('pvt-response-button'),
+                onPressed: _tap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF087F78),
+                  foregroundColor: Colors.white,
+                  textStyle: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                child: const Text('PRESS'),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              _feedback,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ],
+        ),
+      );
+    },
   );
 }

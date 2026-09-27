@@ -35,12 +35,18 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.text('PVT-B instructions'), findsOneWidget);
+    expect(
+      await fixture.repository.events(type: EventType.taskStarted),
+      isEmpty,
+    );
+    await tester.tap(find.byKey(const Key('pvt-start-practice')));
     await tester.pump();
 
     final panel = find.byKey(const Key('pvt-stimulus-panel'));
     final responseArea = find.byKey(const Key('pvt-response-area'));
     expect(tester.getSize(panel), const Size(240, 140));
-    expect(tester.getSize(responseArea), const Size(280, 72));
+    expect(tester.getSize(responseArea), const Size(120, 120));
     expect(find.widgetWithText(FilledButton, 'PRESS'), findsOneWidget);
     expect(
       find.ancestor(of: panel, matching: find.byType(InkWell)),
@@ -52,9 +58,13 @@ void main() {
       isA<BoxDecoration>().having(
         (value) => value.color,
         'panel color',
-        const Color(0xFF7F0000),
+        Colors.black,
       ),
     );
+    final box = decoration as BoxDecoration;
+    expect(box.border, isA<Border>());
+    expect((box.border! as Border).top.width, 4);
+    expect((box.border! as Border).top.color, const Color(0xFF8B0000));
   });
 
   testWidgets('runs practice before a scored PVT completion', (tester) async {
@@ -79,6 +89,8 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(await repository.events(type: EventType.taskStarted), isEmpty);
+    await tester.tap(find.byKey(const Key('pvt-start-practice')));
     await tester.pump();
     expect(find.textContaining('Practice'), findsOneWidget);
     for (var i = 0; i < 6; i++) {
@@ -176,6 +188,9 @@ PvtProtocol _singleTrialProtocol() => const PvtProtocol(
 );
 
 Future<void> _reachScoredStimulus(WidgetTester tester) async {
+  if (find.byKey(const Key('pvt-start-practice')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const Key('pvt-start-practice')));
+  }
   await tester.pump();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 1));

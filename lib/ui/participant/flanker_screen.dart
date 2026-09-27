@@ -47,8 +47,10 @@ final class _FlankerScreenState extends State<FlankerScreen>
   int? _targetOnsetMonotonicMs;
   bool _showFlankers = false;
   bool _showTarget = false;
+  bool _showFixation = false;
   bool _finished = false;
   bool _disposed = false;
+  bool _started = false, _starting = false, _orientationLocked = false;
   String? _pendingAbortReason;
   String? _practiceFeedback;
 
@@ -69,16 +71,21 @@ final class _FlankerScreenState extends State<FlankerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _monotonicWatch.start();
-    unawaited(_start());
   }
 
   Future<void> _start() async {
+    if (_started || _starting || _disposed) return;
+    setState(() {
+      _started = true;
+      _starting = true;
+    });
+    _monotonicWatch.start();
     if (widget.lockOrientation) {
       await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
+      _orientationLocked = true;
     }
     if (_disposed || _pendingAbortReason != null) {
       await _restore();
@@ -94,6 +101,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
     }
     _sessionStartMonotonicMs = _nowMonotonicMs;
     _scheduleTrial(widget.protocol.fixationDuration);
+    if (mounted) setState(() => _starting = false);
   }
 
   void _scheduleTrial(Duration neutralDuration) {
@@ -102,6 +110,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
     setState(() {
       _showFlankers = false;
       _showTarget = false;
+      _showFixation = true;
     });
     _timer = Timer(neutralDuration, _showFlankerStage);
   }
@@ -109,7 +118,10 @@ final class _FlankerScreenState extends State<FlankerScreen>
   void _showFlankerStage() {
     if (!mounted || _finished) return;
     _flankerOnsetMonotonicMs = _sessionElapsedMs;
-    setState(() => _showFlankers = true);
+    setState(() {
+      _showFixation = false;
+      _showFlankers = true;
+    });
     _timer = Timer(widget.protocol.flankerLeadDuration, _showTargetStage);
   }
 
@@ -170,6 +182,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
       setState(() {
         _showFlankers = false;
         _showTarget = false;
+        _showFixation = true;
       });
     }
     if (isFinalScoredTrial) {
@@ -233,13 +246,13 @@ final class _FlankerScreenState extends State<FlankerScreen>
     await _restore();
   }
 
-  Future<void> _restore() => widget.lockOrientation
+  Future<void> _restore() => _orientationLocked
       ? SystemChrome.setPreferredOrientations(DeviceOrientation.values)
       : Future<void>.value();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
+    if (_started && state != AppLifecycleState.resumed) {
       unawaited(_abort('app_interrupted'));
     }
   }
@@ -249,12 +262,47 @@ final class _FlankerScreenState extends State<FlankerScreen>
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-    if (!_finished) unawaited(_abort('screen_closed'));
+    if (_started && !_finished) unawaited(_abort('screen_closed'));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_started) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(
+                      'Arrow matching instructions',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Focus on the centre arrow and ignore the arrows beside it.\n\n'
+                      'Press LEFT when the centre arrow points left and RIGHT when it points right. '
+                      'A + appears between trials. Respond quickly and accurately.',
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      key: const Key('flanker-start-practice'),
+                      onPressed: _start,
+                      child: const Text('Start practice'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final spec = _currentSpec;
     final flankDirection = spec.condition == FlankerCondition.congruent
         ? spec.direction
@@ -274,17 +322,35 @@ final class _FlankerScreenState extends State<FlankerScreen>
                 textAlign: TextAlign.center,
               ),
               const Spacer(),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  for (var index = 0; index < 5; index++)
-                    SizedBox(
-                      key: Key('flanker-arrow-cell-$index'),
-                      width: 48,
-                      height: 48,
-                      child: _arrowFor(index, spec.direction, flankDirection),
-                    ),
-                ],
+              SizedBox(
+                height: 48,
+                child: _showFixation
+                    ? const Center(
+                        child: Text(
+                          '+',
+                          key: Key('flanker-fixation'),
+                          style: TextStyle(
+                            fontSize: 36,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          for (var index = 0; index < 5; index++)
+                            SizedBox(
+                              key: Key('flanker-arrow-cell-$index'),
+                              width: 48,
+                              height: 48,
+                              child: _arrowFor(
+                                index,
+                                spec.direction,
+                                flankDirection,
+                              ),
+                            ),
+                        ],
+                      ),
               ),
               if (_practiceFeedback != null)
                 Text(

@@ -117,6 +117,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('pvt-start-practice')));
+    await tester.tap(find.byKey(const Key('pvt-start-practice')));
     await tester.pump();
 
     expect(tester.takeException(), isNull);
@@ -167,6 +169,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('flanker-start-practice')));
+    await tester.tap(find.byKey(const Key('flanker-start-practice')));
     await tester.pump();
 
     expect(tester.takeException(), isNull);
@@ -224,7 +228,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('CBI-S pairs remain usable on a compact Android viewport', (
+  testWidgets('CBI-S pages remain usable on a compact Android viewport', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(360, 640));
@@ -250,10 +254,14 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('Next'), 200);
-
     expect(tester.takeException(), isNull);
-    expect(find.text('Questions 1–2 of 25'), findsOneWidget);
-    expect(find.byType(Slider), findsNWidgets(2));
+    expect(find.text('Questions 1–3 of 25'), findsOneWidget);
+    expect(find.byKey(const Key('response-slider')), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('cbi-response-3')),
+      120,
+    );
+    expect(find.byKey(const Key('cbi-response-3')), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Continue'), findsOneWidget);
   });
 }

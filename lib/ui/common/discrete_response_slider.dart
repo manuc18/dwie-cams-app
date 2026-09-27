@@ -1,62 +1,200 @@
 import 'package:flutter/material.dart';
+
 import '../../study/ema_instrument.dart';
 
-final class DiscreteResponseSlider extends StatelessWidget {
+final class DiscreteResponseSlider extends StatefulWidget {
   const DiscreteResponseSlider({
     required this.scale,
     required this.value,
     required this.onChanged,
     super.key,
   });
+
   final ResponseScale scale;
   final int? value;
   final ValueChanged<int> onChanged;
+
+  @override
+  State<DiscreteResponseSlider> createState() => _DiscreteResponseSliderState();
+}
+
+final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
+  static const _touchHeight = 64.0;
+  static const _trackHeight = 8.0;
+  static const _thumbSize = 28.0;
+  double? _dragValue;
+  bool _dragging = false;
+  int? _lastReported;
+
+  double get _minimum => widget.scale.values.first.toDouble();
+  double get _maximum => widget.scale.values.last.toDouble();
+
+  double _valueAt(double x, double width) {
+    const inset = _thumbSize / 2;
+    final usableWidth = (width - _thumbSize).clamp(1.0, double.infinity);
+    final fraction = ((x - inset) / usableWidth).clamp(0.0, 1.0);
+    return _minimum + fraction * (_maximum - _minimum);
+  }
+
+  int _nearest(double value) => widget.scale.values.reduce(
+    (left, right) =>
+        (left - value).abs() <= (right - value).abs() ? left : right,
+  );
+
+  void _report(double value) {
+    final nearest = _nearest(value);
+    if (_lastReported == nearest && widget.value == nearest) return;
+    _lastReported = nearest;
+    widget.onChanged(nearest);
+  }
+
+  void _tap(TapDownDetails details, double width) {
+    setState(() => _dragValue = null);
+    _report(_valueAt(details.localPosition.dx, width));
+  }
+
+  void _dragStart(DragStartDetails details, double width) {
+    final value = _valueAt(details.localPosition.dx, width);
+    setState(() {
+      _dragging = true;
+      _dragValue = value;
+    });
+    _report(value);
+  }
+
+  void _dragUpdate(DragUpdateDetails details, double width) {
+    final value = _valueAt(details.localPosition.dx, width);
+    setState(() => _dragValue = value);
+    _report(value);
+  }
+
+  void _dragEnd(DragEndDetails details) {
+    final value = _dragValue;
+    if (value != null) _report(value);
+    setState(() {
+      _dragging = false;
+      _dragValue = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final selected = value;
+    final selected = widget.value;
     return Column(
       children: <Widget>[
         Text(
           selected == null
               ? 'Choose a response'
-              : '$selected · ${scale.labelFor(selected)}',
+              : '$selected · ${widget.scale.labelFor(selected)}',
           key: const Key('selected-response'),
           textAlign: TextAlign.center,
         ),
-        SliderTheme(
-          key: selected == null
-              ? const Key('unselected-response-slider')
-              : const Key('selected-response-slider'),
-          data: SliderTheme.of(context).copyWith(
-            thumbShape: selected == null ? SliderComponentShape.noThumb : null,
-            overlayShape: selected == null
-                ? SliderComponentShape.noOverlay
-                : null,
-            activeTrackColor: selected == null
-                ? Theme.of(context).colorScheme.outlineVariant
-                : null,
-          ),
-          child: Slider(
-            key: const Key('response-slider'),
-            min: scale.values.first.toDouble(),
-            max: scale.values.last.toDouble(),
-            divisions: scale.values.length - 1,
-            value: (selected ?? scale.values.first).toDouble(),
-            label: selected?.toString(),
-            onChanged: (next) => onChanged(next.round()),
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final visualValue = _dragging ? _dragValue : selected?.toDouble();
+            const inset = _thumbSize / 2;
+            final trackWidth = (width - _thumbSize).clamp(1.0, double.infinity);
+            final colors = Theme.of(context).colorScheme;
+            return GestureDetector(
+              key: const Key('response-slider'),
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (details) => _tap(details, width),
+              onHorizontalDragStart: (details) => _dragStart(details, width),
+              onHorizontalDragUpdate: (details) => _dragUpdate(details, width),
+              onHorizontalDragEnd: _dragEnd,
+              child: Semantics(
+                slider: true,
+                value: selected == null
+                    ? 'No response selected'
+                    : '$selected, ${widget.scale.labelFor(selected)}',
+                child: SizedBox(
+                  key: selected == null
+                      ? const Key('unselected-response-slider')
+                      : const Key('selected-response-slider'),
+                  height: _touchHeight,
+                  child: Stack(
+                    alignment: Alignment.centerLeft,
+                    children: <Widget>[
+                      Positioned(
+                        left: inset,
+                        right: inset,
+                        child: Container(
+                          key: const Key('response-slider-track'),
+                          height: _trackHeight,
+                          decoration: BoxDecoration(
+                            color: colors.outlineVariant,
+                            borderRadius: BorderRadius.circular(
+                              _trackHeight / 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                      for (
+                        var index = 0;
+                        index < widget.scale.values.length;
+                        index++
+                      )
+                        Positioned(
+                          left:
+                              inset +
+                              trackWidth *
+                                  index /
+                                  (widget.scale.values.length - 1) -
+                              2,
+                          child: Container(
+                            key: Key('response-slider-tick-$index'),
+                            width: 4,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: colors.outline,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      if (visualValue != null)
+                        Positioned(
+                          key: const Key('response-slider-thumb'),
+                          left:
+                              inset +
+                              trackWidth *
+                                  ((visualValue - _minimum) /
+                                      (_maximum - _minimum)) -
+                              _thumbSize / 2,
+                          child: Container(
+                            width: _thumbSize,
+                            height: _thumbSize,
+                            decoration: BoxDecoration(
+                              color: colors.primary,
+                              shape: BoxShape.circle,
+                              boxShadow: const <BoxShadow>[
+                                BoxShadow(
+                                  blurRadius: 3,
+                                  offset: Offset(0, 1),
+                                  color: Color(0x33000000),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
             Flexible(
               child: Text(
-                '${scale.values.first}  ${scale.labelFor(scale.values.first)}',
+                '${widget.scale.values.first}  ${widget.scale.labelFor(widget.scale.values.first)}',
               ),
             ),
             Flexible(
               child: Text(
-                '${scale.values.last}  ${scale.labelFor(scale.values.last)}',
+                '${widget.scale.values.last}  ${widget.scale.labelFor(widget.scale.values.last)}',
                 textAlign: TextAlign.end,
               ),
             ),

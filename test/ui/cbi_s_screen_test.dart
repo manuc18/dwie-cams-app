@@ -8,37 +8,41 @@ import '../support/test_fixtures.dart';
 
 void main() {
   testWidgets(
-    'shows two unselected items, requires both, autosaves, and supports Back',
+    'shows three unselected items, requires all, autosaves, and supports Back',
     (tester) async {
       final controller = await _cbiController();
       await _pumpScreen(tester, controller, startAttempt: false);
 
-      expect(find.text('Questions 1–2 of 25'), findsOneWidget);
-      expect(find.text('Questions 3–4 of 25'), findsNothing);
-      expect(find.byType(Slider), findsNWidgets(2));
-      expect(find.text('Choose a response'), findsNWidgets(2));
+      expect(find.text('Questions 1–3 of 25'), findsOneWidget);
+      expect(find.text('Questions 4–6 of 25'), findsNothing);
+      expect(find.byKey(const Key('response-slider')), findsNWidgets(3));
+      expect(find.text('Choose a response'), findsNWidgets(3));
       expect(
         find.byKey(const Key('unselected-response-slider')),
-        findsNWidgets(2),
+        findsNWidgets(3),
       );
 
-      final next = find.widgetWithText(FilledButton, 'Next');
+      final next = find.widgetWithText(FilledButton, 'Continue');
       expect(tester.widget<FilledButton>(next).onPressed, isNull);
-      _answer(tester, 0, 2);
+      await _answer(tester, 0, 2);
       await tester.pump();
       expect(tester.widget<FilledButton>(next).onPressed, isNull);
-      _answer(tester, 1, 4);
+      await _answer(tester, 1, 4);
+      await tester.pump();
+      expect(tester.widget<FilledButton>(next).onPressed, isNull);
+      await _answer(tester, 2, 5);
       await tester.pump();
       expect(tester.widget<FilledButton>(next).onPressed, isNotNull);
       expect(controller.latestCbiSDraft(), containsPair(1, 2));
       expect(controller.latestCbiSDraft(), containsPair(2, 4));
+      expect(controller.latestCbiSDraft(), containsPair(3, 5));
 
       await tester.tap(next);
       await tester.pump();
-      expect(find.text('Questions 3–4 of 25'), findsOneWidget);
+      expect(find.text('Questions 4–6 of 25'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, 'Back'));
       await tester.pump();
-      expect(find.text('Questions 1–2 of 25'), findsOneWidget);
+      expect(find.text('Questions 1–3 of 25'), findsOneWidget);
     },
   );
 
@@ -50,12 +54,16 @@ void main() {
 
     await _pumpScreen(tester, controller, startAttempt: false);
 
-    expect(find.text('Questions 3–4 of 25'), findsOneWidget);
-    expect(find.text('4 · Frequently'), findsOneWidget);
-    expect(find.text('Choose a response'), findsOneWidget);
+    expect(find.text('Questions 4–6 of 25'), findsOneWidget);
+    expect(find.text('Choose a response'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('cbi-response-6')),
+      120,
+    );
+    expect(find.byKey(const Key('cbi-response-6')), findsOneWidget);
   });
 
-  testWidgets('uses 13 pages and leaves item 25 alone', (tester) async {
+  testWidgets('uses nine pages and leaves item 25 alone', (tester) async {
     final controller = await _cbiController();
     await controller.saveCbiSDraft(<int, int>{
       for (var item = 1; item < 25; item++) item: 3,
@@ -64,7 +72,7 @@ void main() {
     await _pumpScreen(tester, controller, startAttempt: false);
 
     expect(find.text('Question 25 of 25'), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byKey(const Key('response-slider')), findsOneWidget);
     expect(find.text('Choose a response'), findsOneWidget);
   });
 
@@ -91,8 +99,22 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('cbi-review-item-14')));
     await tester.pump();
-    expect(find.text('Questions 13–14 of 25'), findsOneWidget);
+    expect(find.text('Questions 13–15 of 25'), findsOneWidget);
+    expect(find.text('Studies · Colleagues'), findsOneWidget);
   });
+
+  testWidgets(
+    'numbers questions and keeps navigation fixed below the scroll area',
+    (tester) async {
+      final controller = await _cbiController();
+      await _pumpScreen(tester, controller, startAttempt: false);
+
+      expect(find.text('1. How often do you feel tired?'), findsOneWidget);
+      expect(find.text('Personal exhaustion'), findsOneWidget);
+      expect(find.byKey(const Key('cbi-bottom-navigation')), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Back'), findsOneWidget);
+    },
+  );
 }
 
 Future<AppController> _cbiController() async {
@@ -120,8 +142,12 @@ Future<void> _pumpScreen(
   await tester.pumpAndSettle();
 }
 
-void _answer(WidgetTester tester, int index, int value) {
-  tester.widget<Slider>(find.byType(Slider).at(index)).onChanged!(
-    value.toDouble(),
+Future<void> _answer(WidgetTester tester, int index, int value) async {
+  final slider = find.byKey(const Key('response-slider')).at(index);
+  await tester.ensureVisible(slider);
+  final rect = tester.getRect(slider);
+  final fraction = (value - 1) / 4;
+  await tester.tapAt(
+    Offset(rect.left + 14 + (rect.width - 28) * fraction, rect.center.dy),
   );
 }

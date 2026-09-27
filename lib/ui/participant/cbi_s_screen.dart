@@ -24,8 +24,8 @@ final class _CbiSScreenState extends State<CbiSScreen> {
   String? _attemptId;
   bool _finished = false;
 
-  static const _itemsPerPage = 2;
-  static const _pageCount = 13;
+  static const _itemsPerPage = 3;
+  static const _pageCount = 9;
 
   List<CbiSQuestion> get _pageQuestions => CbiSInstrument.questions
       .skip(_page * _itemsPerPage)
@@ -69,40 +69,68 @@ final class _CbiSScreenState extends State<CbiSScreen> {
     final progress = first == last
         ? 'Question $first of 25'
         : 'Questions $first–$last of 25';
-    return ListView(
-      key: ValueKey<int>(_page),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+    final headings = questions
+        .map((question) => _heading(question.domain))
+        .toSet()
+        .join(' · ');
+    return Column(
       children: <Widget>[
-        Text(progress, style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 16),
-        for (final question in questions) ...<Widget>[
-          Text(
-            _heading(question.domain),
-            style: Theme.of(context).textTheme.labelMedium,
+        Expanded(
+          child: ListView(
+            key: ValueKey<int>(_page),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: <Widget>[
+              Text(progress, style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              Text(
+                headings,
+                key: const Key('cbi-page-category'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 16),
+              for (final question in questions) ...<Widget>[
+                Text(
+                  '${question.number}. ${question.prompt}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 10),
+                DiscreteResponseSlider(
+                  key: Key('cbi-response-${question.number}'),
+                  scale: CbiSInstrument.scale,
+                  value: _answers[question.number],
+                  onChanged: (value) => _answer(question, value),
+                ),
+                const SizedBox(height: 20),
+              ],
+            ],
           ),
-          const SizedBox(height: 6),
-          Text(question.prompt, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
-          DiscreteResponseSlider(
-            scale: CbiSInstrument.scale,
-            value: _answers[question.number],
-            onChanged: (value) => _answer(question, value),
+        ),
+        Container(
+          key: const Key('cbi-bottom-navigation'),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            border: Border(
+              top: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
           ),
-          const SizedBox(height: 24),
-        ],
-        Row(
-          children: <Widget>[
-            if (_page > 0)
+          child: Row(
+            children: <Widget>[
               TextButton(
-                onPressed: () => setState(() => _page--),
+                onPressed: _page > 0 ? () => setState(() => _page--) : null,
                 child: const Text('Back'),
               ),
-            const Spacer(),
-            FilledButton(
-              onPressed: _pageComplete ? () => setState(() => _page++) : null,
-              child: Text(_page == _pageCount - 1 ? 'Review answers' : 'Next'),
-            ),
-          ],
+              const Spacer(),
+              FilledButton(
+                onPressed: _pageComplete ? () => setState(() => _page++) : null,
+                child: Text(
+                  _page == _pageCount - 1 ? 'Review answers' : 'Continue',
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
