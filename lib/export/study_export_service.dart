@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as path;
 
+import '../sensing/sensing_feature_deriver.dart';
 import '../storage/study_repository.dart';
 import '../study/ema_instrument.dart';
 import '../study/study_models.dart';
@@ -312,6 +313,16 @@ final class StudyExportService implements StudyExporter {
       _eventCsv(snapshot.events, <EventType>{EventType.permissionChanged}),
     );
     files['tables/sensing.csv'] = utf8.encode(_sensingCsv(snapshot.events));
+    final sensingFeatures = SensingFeatureDeriver.derive(snapshot.events);
+    files['tables/sensing_daily.csv'] = utf8.encode(
+      _featureCsv(sensingFeatures.daily),
+    );
+    files['tables/sensing_hourly.csv'] = utf8.encode(
+      _featureCsv(sensingFeatures.hourly),
+    );
+    files['tables/sensing_coverage.csv'] = utf8.encode(
+      _featureCsv(sensingFeatures.coverage),
+    );
     files['tables/pvt_sessions.csv'] = utf8.encode(
       _pvtSessionsCsv(snapshot.events),
     );
@@ -476,6 +487,16 @@ final class StudyExportService implements StudyExporter {
       }
     }
     return '${rows.join('\n')}\n';
+  }
+
+  static String _featureCsv(List<Map<String, Object?>> rows) {
+    if (rows.isEmpty) return '';
+    final columns = rows.first.keys.toList(growable: false);
+    final output = <String>[columns.map(_csv).join(',')];
+    for (final row in rows) {
+      output.add(columns.map((column) => _csv(row[column])).join(','));
+    }
+    return '${output.join('\n')}\n';
   }
 
   static List<Object?> _assessmentBase(StudyEvent event) => <Object?>[
@@ -808,6 +829,54 @@ final class StudyExportService implements StudyExporter {
         'value',
         'Recorded metric value',
         'See unit column',
+      ],
+      <String>[
+        'tables/sensing_daily.csv',
+        'feature_version',
+        'Version of the deterministic sensing feature algorithm',
+        'sensing-features-v1',
+      ],
+      <String>[
+        'tables/sensing_daily.csv',
+        '*_seconds',
+        'Daily duration features, including broad app categories',
+        'seconds',
+      ],
+      <String>[
+        'tables/sensing_daily.csv',
+        'screen_walking_proxy_seconds',
+        'Screen-on overlap with intervals containing positive step deltas; proxy, not verified walking',
+        'seconds',
+      ],
+      <String>[
+        'tables/sensing_daily.csv',
+        'app_*_proportion',
+        'Broad category seconds divided by total categorized app-use seconds',
+        '0-1; null when total is zero',
+      ],
+      <String>[
+        'tables/sensing_hourly.csv',
+        'local_hour',
+        'Hour of day in the source device offset',
+        '0-23',
+      ],
+      <String>[
+        'tables/sensing_coverage.csv',
+        '*_coverage_state',
+        'Observed-data completeness marker; does not impute missing data',
+        'complete, observed, partial, or missing as applicable',
+      ],
+      <String>[
+        'tables/sensing_coverage.csv',
+        'app_switching_supported',
+        'Whether category interval fidelity supports app switch/session counts',
+        'false for Phase 1 minimized category intervals',
+      ],
+      <String>[
+        'tables/sensing_coverage.csv',
+        '*_sample_count and collection_heartbeat_count',
+        'Observed samples used to assess phone and sensor coverage',
+        'count; zero means none observed for that local day',
       ],
     ];
     return '${rows.map((row) => row.map(_csv).join(',')).join('\n')}\n';

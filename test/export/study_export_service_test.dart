@@ -84,6 +84,52 @@ void main() {
           },
         ),
         StudyEvent.create(
+          id: 'screen-on-1',
+          enrollment: enrollment,
+          type: EventType.screen,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:10:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{'state': 'on'},
+        ),
+        StudyEvent.create(
+          id: 'screen-off-1',
+          enrollment: enrollment,
+          type: EventType.screen,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:15:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{'state': 'off'},
+        ),
+        StudyEvent.create(
+          id: 'steps-1',
+          enrollment: enrollment,
+          type: EventType.steps,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:10:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{'steps_since_reboot': 100},
+        ),
+        StudyEvent.create(
+          id: 'steps-2',
+          enrollment: enrollment,
+          type: EventType.steps,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:15:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{'steps_since_reboot': 120},
+        ),
+        StudyEvent.create(
+          id: 'usage-1',
+          enrollment: enrollment,
+          type: EventType.appUsage,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:15:00+05:30'),
+          appVersion: '1.2.0',
+          payload: const <String, Object?>{
+            'category': 'productivity',
+            'duration_seconds': 240,
+            'interval_start': '2026-12-01T03:30:00.000Z',
+            'interval_end': '2026-12-01T03:45:00.000Z',
+            'interval_key': 'fixture:productivity',
+          },
+        ),
+        StudyEvent.create(
           id: 'pvt-start-1',
           enrollment: enrollment,
           type: EventType.taskStarted,
@@ -233,6 +279,9 @@ void main() {
         'tables/coverage.csv',
         'tables/permissions.csv',
         'tables/sensing.csv',
+        'tables/sensing_daily.csv',
+        'tables/sensing_hourly.csv',
+        'tables/sensing_coverage.csv',
         'data_dictionary.csv',
         'manifest.json',
       ]),
@@ -271,6 +320,31 @@ void main() {
     final sensingCsv = utf8.decode(verified.files['tables/sensing.csv']!);
     expect(sensingCsv, contains('"battery-1"'));
     expect(sensingCsv, contains('"level_percent","82","percent"'));
+    final sensingDaily = utf8.decode(
+      verified.files['tables/sensing_daily.csv']!,
+    );
+    expect(sensingDaily, contains('"feature_version"'));
+    expect(sensingDaily, contains('"sensing-features-v1"'));
+    expect(sensingDaily, contains('"screen_on_seconds"'));
+    expect(sensingDaily, contains('"app_productivity_seconds"'));
+    expect(sensingDaily, contains('"step_delta"'));
+    expect(sensingDaily, contains('"300"'));
+    expect(sensingDaily, contains('"240"'));
+    expect(sensingDaily, contains('"20"'));
+    final sensingHourly = utf8.decode(
+      verified.files['tables/sensing_hourly.csv']!,
+    );
+    expect(sensingHourly, contains('"local_hour"'));
+    expect(sensingHourly, contains('"screen_walking_proxy_seconds"'));
+    final sensingCoverage = utf8.decode(
+      verified.files['tables/sensing_coverage.csv']!,
+    );
+    expect(sensingCoverage, contains('"screen_coverage_state"'));
+    expect(sensingCoverage, contains('"step_coverage_state"'));
+    expect(sensingCoverage, contains('"app_switching_supported"'));
+    final derived = '$sensingDaily$sensingHourly$sensingCoverage';
+    expect(derived, isNot(contains('packageName')));
+    expect(derived, isNot(contains('com.example')));
     final taskAttemptsCsv = utf8.decode(
       verified.files['tables/task_attempts.csv']!,
     );
@@ -299,6 +373,9 @@ void main() {
     expect(dictionary, contains('accuracy_interference=congruent_accuracy'));
     expect(dictionary, contains('study=7,8,9,11,12,13'));
     expect(dictionary, contains('teachers=20,21,23,24,25'));
+    expect(dictionary, contains('sensing-features-v1'));
+    expect(dictionary, contains('proxy, not verified walking'));
+    expect(dictionary, contains('seconds'));
   });
 
   test('distinguishes wrong passwords and corrupted ciphertext', () async {
