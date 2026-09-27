@@ -7,74 +7,131 @@ enum ArrowDirection { left, right }
 final class FlankerProtocol {
   const FlankerProtocol({
     required this.fixationDuration,
+    required this.flankerLeadDuration,
     required this.responseDeadline,
-    required this.interTrialInterval,
+    required this.interTrialIntervals,
     required this.practiceTrials,
+    required this.scoredTrialCount,
     required this.scoredDuration,
     this.practiceFeedback = const Duration(milliseconds: 500),
   });
   static const standard = FlankerProtocol(
     fixationDuration: Duration(milliseconds: 500),
-    responseDeadline: Duration(milliseconds: 1500),
-    interTrialInterval: Duration(milliseconds: 300),
+    flankerLeadDuration: Duration(milliseconds: 100),
+    responseDeadline: Duration(milliseconds: 2000),
+    interTrialIntervals: <Duration>[
+      Duration(milliseconds: 500),
+      Duration(milliseconds: 1250),
+      Duration(milliseconds: 2000),
+    ],
     practiceTrials: 10,
+    scoredTrialCount: 50,
     scoredDuration: Duration(minutes: 3),
   );
   final Duration fixationDuration,
+      flankerLeadDuration,
       responseDeadline,
-      interTrialInterval,
       scoredDuration;
-  final int practiceTrials;
+  final List<Duration> interTrialIntervals;
+  final int practiceTrials, scoredTrialCount;
   final Duration practiceFeedback;
+
+  Duration get interTrialInterval => interTrialIntervals.first;
 }
 
 final class FlankerTrialSpec {
-  const FlankerTrialSpec({required this.condition, required this.direction});
+  const FlankerTrialSpec({
+    required this.condition,
+    required this.direction,
+    this.interTrialInterval = const Duration(milliseconds: 500),
+  });
   final FlankerCondition condition;
   final ArrowDirection direction;
+  final Duration interTrialInterval;
   @override
   bool operator ==(Object other) =>
       other is FlankerTrialSpec &&
       other.condition == condition &&
-      other.direction == direction;
+      other.direction == direction &&
+      other.interTrialInterval == interTrialInterval;
   @override
-  int get hashCode => Object.hash(condition, direction);
+  int get hashCode => Object.hash(condition, direction, interTrialInterval);
 }
 
 final class FlankerSequenceGenerator {
   FlankerSequenceGenerator({required this.seed}) : _random = Random(seed);
   final int seed;
   final Random _random;
-  List<FlankerTrialSpec> generate(int count) {
-    final result = <FlankerTrialSpec>[];
-    while (result.length < count) {
-      final block = <FlankerTrialSpec>[
-        for (final direction in ArrowDirection.values)
-          for (final condition in FlankerCondition.values)
-            ...List<FlankerTrialSpec>.filled(
-              2,
-              FlankerTrialSpec(condition: condition, direction: direction),
-            ),
-      ];
-      do {
-        block.shuffle(_random);
-      } while (!_valid(result, block));
-      result.addAll(block.take(count - result.length));
+  List<FlankerTrialSpec> generate([int count = 50]) {
+    if (count < 1) return const <FlankerTrialSpec>[];
+    final incongruentCount = (count / 3).round();
+    final congruentCount = count - incongruentCount;
+    final leftCount = count ~/ 2;
+    final conditions = _constrainedValues(
+      FlankerCondition.congruent,
+      congruentCount,
+      FlankerCondition.incongruent,
+      incongruentCount,
+    );
+    final directions = _constrainedValues(
+      ArrowDirection.left,
+      leftCount,
+      ArrowDirection.right,
+      count - leftCount,
+    );
+    final intervals = <Duration>[];
+    final standardIntervals = FlankerProtocol.standard.interTrialIntervals;
+    for (var i = 0; i < count; i++) {
+      intervals.add(standardIntervals[i % standardIntervals.length]);
     }
-    return List.unmodifiable(result);
+    intervals.shuffle(_random);
+
+    return List.unmodifiable(<FlankerTrialSpec>[
+      for (var i = 0; i < count; i++)
+        FlankerTrialSpec(
+          condition: conditions[i],
+          direction: directions[i],
+          interTrialInterval: intervals[i],
+        ),
+    ]);
   }
 
-  bool _valid(List<FlankerTrialSpec> prior, List<FlankerTrialSpec> block) {
-    final all = <FlankerTrialSpec>[...prior.takeLast(3), ...block];
-    for (var i = 3; i < all.length; i++) {
-      if (all.sublist(i - 3, i + 1).map((e) => e.direction).toSet().length ==
-              1 ||
-          all.sublist(i - 3, i + 1).map((e) => e.condition).toSet().length ==
-              1) {
-        return false;
+  List<T> _constrainedValues<T>(
+    T first,
+    int firstCount,
+    T second,
+    int secondCount,
+  ) {
+    for (var attempt = 0; attempt < 10000; attempt++) {
+      var firstRemaining = firstCount;
+      var secondRemaining = secondCount;
+      final result = <T>[];
+      while (firstRemaining + secondRemaining > 0) {
+        final blocksFirst =
+            result.length >= 3 &&
+            result.skip(result.length - 3).every((value) => value == first);
+        final blocksSecond =
+            result.length >= 3 &&
+            result.skip(result.length - 3).every((value) => value == second);
+        final availableFirst = firstRemaining > 0 && !blocksFirst;
+        final availableSecond = secondRemaining > 0 && !blocksSecond;
+        if (!availableFirst && !availableSecond) break;
+        final chooseFirst =
+            availableFirst &&
+            (!availableSecond ||
+                _random.nextInt(firstRemaining + secondRemaining) <
+                    firstRemaining);
+        if (chooseFirst) {
+          result.add(first);
+          firstRemaining--;
+        } else {
+          result.add(second);
+          secondRemaining--;
+        }
       }
+      if (result.length == firstCount + secondCount) return result;
     }
-    return true;
+    throw StateError('Unable to generate a constrained Flanker sequence.');
   }
 }
 
@@ -92,13 +149,6 @@ final class FlankerSequences {
   );
   final List<FlankerTrialSpec> practice;
   final List<FlankerTrialSpec> scored;
-}
-
-extension<T> on Iterable<T> {
-  Iterable<T> takeLast(int count) {
-    final list = toList();
-    return list.skip(list.length > count ? list.length - count : 0);
-  }
 }
 
 final class FlankerTrial {
@@ -120,6 +170,7 @@ final class FlankerTrial {
   final int? stimulusOnsetMonotonicMs;
   final String? sourceTimestamp, utcTimestamp;
   final int? sourceOffsetMinutes;
+  bool get anticipated => responseMs != null && responseMs! < 100;
   ArrowDirection get flankerDirection => condition == FlankerCondition.congruent
       ? direction
       : direction == ArrowDirection.left
@@ -131,6 +182,7 @@ final class FlankerTrial {
     'flanker_direction': flankerDirection.name,
     'correct': correct,
     'omitted': omitted,
+    'anticipated': anticipated,
     if (responseMs != null) 'response_ms': responseMs,
     if (stimulusOnsetMonotonicMs != null)
       'stimulus_onset_monotonic_ms': stimulusOnsetMonotonicMs,
@@ -143,34 +195,44 @@ final class FlankerTrial {
 
 final class FlankerSummary {
   const FlankerSummary({
+    required this.correctTrialsPerSecond,
     required this.overallAccuracy,
+    required this.overallMedianMs,
     required this.congruentAccuracy,
     required this.incongruentAccuracy,
     required this.congruentMedianMs,
     required this.incongruentMedianMs,
     required this.rtInterferenceMs,
     required this.accuracyInterference,
+    required this.anticipationCount,
     required this.omissionCount,
     required this.excludedTrialCount,
   });
   factory FlankerSummary.fromTrials(
     List<FlankerTrial> trials, {
     int excludedTrialCount = 0,
+    Duration? scoredElapsed,
   }) {
+    bool isCorrect(FlankerTrial trial) =>
+        trial.correct && !trial.omitted && !trial.anticipated;
+
     double accuracy(FlankerCondition? c) {
       final chosen = trials
           .where((t) => c == null || t.condition == c)
           .toList();
       return chosen.isEmpty
           ? 0
-          : chosen.where((t) => t.correct).length / chosen.length;
+          : chosen.where(isCorrect).length / chosen.length;
     }
 
-    double median(FlankerCondition c) {
+    double median(FlankerCondition? c) {
       final values =
           trials
               .where(
-                (t) => t.condition == c && t.correct && t.responseMs != null,
+                (t) =>
+                    (c == null || t.condition == c) &&
+                    isCorrect(t) &&
+                    t.responseMs != null,
               )
               .map((t) => t.responseMs!)
               .toList()
@@ -183,21 +245,40 @@ final class FlankerSummary {
 
     final ca = accuracy(FlankerCondition.congruent),
         ia = accuracy(FlankerCondition.incongruent),
+        om = median(null),
         cm = median(FlankerCondition.congruent),
         im = median(FlankerCondition.incongruent);
+    final elapsedSeconds =
+        (scoredElapsed?.inMilliseconds ??
+            trials.fold<int>(
+              0,
+              (sum, trial) =>
+                  sum +
+                  (trial.responseMs ??
+                      FlankerProtocol.standard.responseDeadline.inMilliseconds),
+            )) /
+        1000;
+    final correctCount = trials.where(isCorrect).length;
     return FlankerSummary(
+      correctTrialsPerSecond: elapsedSeconds == 0
+          ? 0
+          : correctCount / elapsedSeconds,
       overallAccuracy: accuracy(null),
+      overallMedianMs: om,
       congruentAccuracy: ca,
       incongruentAccuracy: ia,
       congruentMedianMs: cm,
       incongruentMedianMs: im,
       rtInterferenceMs: im - cm,
       accuracyInterference: ca - ia,
+      anticipationCount: trials.where((t) => t.anticipated).length,
       omissionCount: trials.where((t) => t.omitted).length,
       excludedTrialCount: excludedTrialCount,
     );
   }
-  final double overallAccuracy,
+  final double correctTrialsPerSecond,
+      overallAccuracy,
+      overallMedianMs,
       congruentAccuracy,
       incongruentAccuracy,
       congruentMedianMs,
@@ -205,14 +286,20 @@ final class FlankerSummary {
       rtInterferenceMs,
       accuracyInterference;
   final int omissionCount, excludedTrialCount;
+  final int anticipationCount;
+  double get accuracyCost => accuracyInterference;
   Map<String, Object?> toJson() => <String, Object?>{
+    'correct_trials_per_second': correctTrialsPerSecond,
     'overall_accuracy': overallAccuracy,
+    'overall_median_ms': overallMedianMs,
     'congruent_accuracy': congruentAccuracy,
     'incongruent_accuracy': incongruentAccuracy,
     'congruent_median_ms': congruentMedianMs,
     'incongruent_median_ms': incongruentMedianMs,
     'rt_interference_ms': rtInterferenceMs,
     'accuracy_interference': accuracyInterference,
+    'accuracy_cost': accuracyCost,
+    'anticipation_count': anticipationCount,
     'omission_count': omissionCount,
     'excluded_trial_count': excludedTrialCount,
   };
