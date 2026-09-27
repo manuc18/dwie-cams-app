@@ -3,10 +3,14 @@ import 'package:dwie_cams_app/app/dwie_app.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/pvt.dart';
+import 'package:dwie_cams_app/study/lab_assessment.dart';
+import 'package:dwie_cams_app/study/pss10_instrument.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/ui/participant/participant_home_screen.dart';
 import 'package:dwie_cams_app/ui/participant/flanker_screen.dart';
 import 'package:dwie_cams_app/ui/participant/pvt_screen.dart';
+import 'package:dwie_cams_app/ui/participant/pss10_screen.dart';
+import 'package:dwie_cams_app/ui/participant/vas_f_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -167,5 +171,55 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('flanker-left-response')), findsOneWidget);
     expect(find.byKey(const Key('flanker-right-response')), findsOneWidget);
+  });
+
+  testWidgets('lab questionnaires remain reachable on a compact viewport', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = AppController(
+      repository: await seededRepository(setupComplete: true),
+      sensingService: FakeSensingService(),
+      now: clockAt('2026-12-08T09:00:00+05:30'),
+      newId: sequentialIds(),
+      appVersion: '1.2.0',
+    );
+    await controller.initializeCore();
+    await controller.startLabSession();
+    const media = MediaQueryData(
+      size: Size(360, 640),
+      textScaler: TextScaler.linear(1.3),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: media,
+          child: Pss10Screen(controller: controller),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Next'), 200);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await controller.submitLabPss10(
+      Pss10Response(<int, int>{for (var item = 1; item <= 10; item++) item: 2}),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: media,
+          child: VasFScreen(
+            controller: controller,
+            phase: LabAssessmentPhase.preExperiment,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Next'), 200);
+    expect(tester.takeException(), isNull);
   });
 }

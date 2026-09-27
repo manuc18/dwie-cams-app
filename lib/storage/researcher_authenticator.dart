@@ -8,7 +8,12 @@ import 'secure_key_store.dart';
 typedef AuthClock = DateTime Function();
 typedef SecureRandomBytes = List<int> Function(int count);
 
-final class ResearcherAuthenticator {
+abstract interface class ResearcherAuthentication {
+  Future<bool> hasPin();
+  Future<bool> authenticate(String pin);
+}
+
+final class ResearcherAuthenticator implements ResearcherAuthentication {
   ResearcherAuthenticator({
     required SecureKeyStore store,
     AuthClock? now,
@@ -28,6 +33,7 @@ final class ResearcherAuthenticator {
   final AuthClock _now;
   final SecureRandomBytes _randomBytes;
 
+  @override
   Future<bool> hasPin() async => await _store.read(_hashKey) != null;
 
   Future<void> setPin(String pin, String confirmation) async {
@@ -44,6 +50,7 @@ final class ResearcherAuthenticator {
     await _clearFailures();
   }
 
+  @override
   Future<bool> authenticate(String pin) async {
     final lockout = DateTime.tryParse(await _store.read(_lockoutKey) ?? '');
     if (lockout != null && _now().isBefore(lockout)) {

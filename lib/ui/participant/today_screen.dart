@@ -2,15 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../sensing/sensing_service.dart';
+import '../../storage/researcher_authenticator.dart';
 import '../../study/study_engine.dart';
 import '../../study/study_models.dart';
 import '../../study/task_schedule.dart';
 import 'battery_screen.dart';
+import 'lab_session_screen.dart';
 
 final class TodayScreen extends StatelessWidget {
-  const TodayScreen({required this.controller, super.key});
+  const TodayScreen({
+    required this.controller,
+    this.researcherAuthenticator,
+    super.key,
+  });
 
   final AppController controller;
+  final ResearcherAuthenticator? researcherAuthenticator;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +39,11 @@ final class TodayScreen extends StatelessWidget {
         _CollectionCard(controller: controller),
         if (phase == StudyPhase.lab) ...<Widget>[
           const SizedBox(height: 12),
-          _LabCard(controller: controller, snapshot: snapshot),
+          _LabCard(
+            controller: controller,
+            snapshot: snapshot,
+            authenticator: researcherAuthenticator,
+          ),
         ],
         const SizedBox(height: 20),
         Text(
@@ -165,10 +176,15 @@ final class _BatteryCard extends StatelessWidget {
 }
 
 final class _LabCard extends StatelessWidget {
-  const _LabCard({required this.controller, required this.snapshot});
+  const _LabCard({
+    required this.controller,
+    required this.snapshot,
+    required this.authenticator,
+  });
 
   final AppController controller;
   final StudySnapshot snapshot;
+  final ResearcherAuthenticator? authenticator;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -187,14 +203,23 @@ final class _LabCard extends StatelessWidget {
             const Text('Lab session complete')
           else
             FilledButton(
-              onPressed: controller.isBusy
+              onPressed: controller.isBusy || authenticator == null
                   ? null
-                  : snapshot.labStarted
-                  ? controller.endLabSession
-                  : controller.startLabSession,
-              child: Text(
-                snapshot.labStarted ? 'End lab session' : 'Start lab session',
-              ),
+                  : () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => LabSessionScreen(
+                            controller: controller,
+                            authenticator: authenticator!,
+                          ),
+                        ),
+                      );
+                    },
+              child: const Text('Ask researcher to unlock'),
+            ),
+          if (authenticator == null && !snapshot.labEnded)
+            const Text(
+              'Researcher PIN access is not configured on this build.',
             ),
         ],
       ),

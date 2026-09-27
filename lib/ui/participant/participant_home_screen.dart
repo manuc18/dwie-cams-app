@@ -56,7 +56,10 @@ final class _ParticipantHomeScreenState extends State<ParticipantHomeScreen>
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      TodayScreen(controller: widget.controller),
+      TodayScreen(
+        controller: widget.controller,
+        researcherAuthenticator: widget.researcherAuthenticator,
+      ),
       StudyStatusScreen(controller: widget.controller),
       const AboutDataScreen(),
       HelpScreen(

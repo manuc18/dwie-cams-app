@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('participant ID'), findsOneWidget);
   });
 
-  testWidgets('starts the lab flow only on Day zero', (
+  testWidgets('shows a researcher-gated lab flow only on Day zero', (
     WidgetTester tester,
   ) async {
     final fixture = await buildController('2026-12-08T09:00:00+05:30');
@@ -89,12 +89,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Lab day · Day 8'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Start lab session'));
-    await tester.pumpAndSettle();
     expect(
-      find.widgetWithText(FilledButton, 'End lab session'),
+      find.widgetWithText(FilledButton, 'Ask researcher to unlock'),
       findsOneWidget,
     );
+    expect(find.textContaining('PIN access is not configured'), findsOneWidget);
     expect(await fixture.repository.events(type: EventType.labEnded), isEmpty);
   });
 }
