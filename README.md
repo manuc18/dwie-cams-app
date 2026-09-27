@@ -11,7 +11,7 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.2.0+3 adds the fixed assessment battery, readable cognitive/CBI-S exports, and recoverable background collection startup.
+- Version 1.3.0+4 adds standardized PVT-B and Flanker protocols, PIN-gated laboratory PSS-10/VAS-F assessments, periodic minimized app-use sensing, CBI-S pagination, and schema-4 analysis exports.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
@@ -28,15 +28,15 @@ See [Device validation](docs/device-validation.md) for the detailed validation m
 - A three-minute psychomotor vigilance task (PVT) after EMA in every morning and evening non-laboratory battery.
 - A three-minute arrow Flanker task in the evening on ordinal study days 2, 5, 9, and 12.
 - The 25-item student Copenhagen Burnout Inventory (CBI-S) in the evening on ordinal days 1, 4, 8, and 11.
-- Ordered, single-use laboratory start and end markers on Day 0.
-- Screen state, broad app-use category and duration, steps or activity, battery, charging, connectivity, and collection-health measurements.
+- A supervised Day 0 flow: pre-experiment PSS-10, pre-experiment VAS-F, experiment markers, and post-experiment VAS-F, gated by the existing researcher PIN.
+- Screen state, 15-minute broad app-use category intervals, cumulative steps, battery, charging, connectivity, and collection-health measurements.
 - Local reminders and recovery after the app process restarts.
 - Researcher PIN gate with five-attempt lockout.
 - A one-time study-wide export passphrase held in Android secure storage after researcher-PIN authorization.
 - Password-encrypted `.dwie` transfer files with checksum verification and a bundled reader that extracts analysis-ready CSV and NDJSON.
 - Archive-before-reset behavior that preserves the encrypted database.
 
-The app does **not** store names, contact details, messages, typed content, contacts, call logs, audio, photos, video, precise location, Wi-Fi identifiers, Bluetooth observations, IP addresses, or individual app names and package names.
+The app does **not** store names, contact details, messages, typed content, contacts, call logs, audio, photos, video, precise location, Wi-Fi identifiers, Bluetooth observations, IP addresses, individual app names/package names, bedtime settings, alarms, or sleep duration/quality inferred from the phone.
 
 ## Repository structure
 
@@ -153,16 +153,16 @@ Keep the phone unlocked during the first installation and permission setup.
 1. Launch the app and review the study and privacy introduction.
 2. Confirm that formal consent was completed outside the app.
 3. Continue to enrollment and enter `DWIE-P001`.
-4. Keep protocol version `1.0` and choose today's date as the lab date to demonstrate Day 0 controls.
+4. Keep protocol version `1.3` and choose today's date as the lab date to demonstrate Day 0 controls.
 5. Review the calculated 15-day study period and finish enrollment.
 6. Work through the Android access cards. A denied permission is recorded as a coverage gap and does not disable unrelated collection.
-7. Open **Today** to show the current phase, collection health, ordered task batteries, and Day 0 laboratory markers.
+7. Open **Today** to show the current phase, collection health, ordered task batteries, and the locked Day 0 laboratory flow.
 8. Open **Study status**, **My data**, and **Help** from the participant navigation.
 9. Open **Help → Researcher access** and create a six-digit researcher PIN.
 10. Set the study export passphrase once, then create and share an encrypted export.
 11. On the research computer, verify and extract the export into readable CSV files using the bundled reader.
 
-Task batteries are available only inside their configured morning or evening window. Lab start and end markers are available only on Day 0.
+Task batteries are available only inside their configured morning or evening window. The supervised laboratory questionnaires are available only on Day 0 and relock whenever the app leaves the foreground.
 
 ## Fifteen-day participant schedule
 
@@ -173,19 +173,36 @@ Ordinal day 1 is seven days before the laboratory visit, day 8 is the laboratory
 | 1, 4, 11 | EMA → PVT | EMA → PVT → CBI-S | about 5 min morning; 9–12 min evening |
 | 2, 5, 9, 12 | EMA → PVT | EMA → Flanker → PVT | about 5 min morning; 8–10 min evening |
 | 3, 6, 7, 10, 13, 14, 15 | EMA → PVT | EMA → PVT | about 5 min per window |
-| 8 (laboratory day) | No morning battery | CBI-S only | about 4–7 min |
+| 8 (laboratory day) | Supervised pre PSS-10 → pre VAS-F → experiment → post VAS-F | CBI-S only | lab protocol time plus about 4–7 min evening |
 
 EMA and CBI-S save encrypted drafts and resume at the first unanswered item. PVT and Flanker use reaction-time timing, so leaving, closing, or interrupting either task records the attempt as aborted; the participant starts that task again from the beginning. A completed task cannot be submitted twice.
 
-EMA uses a seven-point anchored scale and begins with no response selected. PVT uses a 10-second practice followed by a three-minute scored block. Flanker uses 10 practice trials followed by a three-minute scored block. CBI-S uses the supplied 25 student items on a five-point Never-to-Always scale. The primary CBI-S score uses the refined 23-item definition (items 10 and 22 excluded); an explicitly labelled exploratory 25-item score reverse-scores item 10. Neither score is presented to participants as a diagnosis.
+EMA uses a seven-point anchored scale and begins with no response selected. PVT-B uses a separate stimulus panel and response button, a 10-second practice, a three-minute scored block, 0–3 second randomized delays, a 30-second omission timeout, and a 355 ms lapse threshold. Flanker uses 10 practice trials and 50 scored trials within a three-minute cap, with 500 ms fixation, 100 ms flanker lead, and a 2,000 ms response deadline. Its five equal 48×48 logical-pixel arrow cells use a dark navy `#102A43` stroke. CBI-S presents two of the supplied 25 student items per page on a five-point Never-to-Always scale. The primary CBI-S score uses the refined 23-item definition (items 10 and 22 excluded); an explicitly labelled exploratory 25-item score reverse-scores item 10. Scores are research outcomes, not diagnoses.
+
+For PVT-B, the fixed stimulus panel is up to 240 logical pixels wide and 140 high, with a dark red `#7F0000` background and a 48-pixel yellow `#FFEB3B` counter. The teal response button is physically separate. Cognitive testing must be completed on the same validated phone model/configuration for within-study comparability.
+
+### Day 0 supervised laboratory flow
+
+1. The researcher unlocks the lab card with the existing six-digit researcher PIN; no second lab password exists.
+2. The participant completes PSS-10 once, before the experiment. It refers to the previous month and is not repeated afterward.
+3. The participant completes all 18 VAS-F items before the experiment.
+4. The app records the experiment start, relocks, and waits while the external experiment runs.
+5. The researcher unlocks the end step, records experiment end, and hands the phone back.
+6. The participant completes the same 18 VAS-F items after the experiment; the app then closes the lab session.
+
+PSS-10 and VAS-F show two items per page, start with no selected response, save encrypted drafts after each response, and restore the first incomplete page after interruption.
 
 ## Android permissions and setup
 
 - **Notifications:** used for local EMA reminders.
 - **Physical activity:** used for step and movement context; location is not requested.
-- **Usage access:** granted from Android Settings and used to derive broad app-use category and duration. Package names and labels are discarded before storage.
+- **Usage access:** granted from Android Settings. While collection is active, CARP queries historic usage about every 15 minutes; the app immediately retains only broad category, duration, interval bounds, and a stable interval key. Package names and labels are discarded before persistence.
 - **Battery optimization:** the setup card opens the manufacturer's Android settings so the participant can allow background activity. The app does not request Android's broad ignore-optimization permission.
 - **Foreground service:** supports active study collection and collection-health reporting.
+
+Samsung may label background controls differently from Pixel/stock Android. Use the app's setup link, allow background activity for **DWIE Study**, and validate both a Samsung device and at least one non-Samsung device before deployment. These settings improve collection continuity but do not guarantee uninterrupted samples; gaps remain explicit in `sensing_coverage.csv`.
+
+The app does not read Digital Wellbeing screens, bedtime mode, alarms, wearable heart rate, or sleep. A participant may use those phone features personally, but Phase 1 does not import them or treat bedtime settings as measured sleep.
 
 The manifest deliberately removes transitive Bluetooth, beacon, Wi-Fi identifier, coarse-location, package-deletion, and location-foreground-service components that are outside the Phase 1 protocol.
 
@@ -279,7 +296,7 @@ dart run tool/dwie_export_reader.dart \
   --output /path/to/DWIE_P001_export
 ```
 
-8. Open the analysis-ready CSV files in `tables/`, including `ema.csv`, `sensing.csv`, `pvt_sessions.csv`, `pvt_trials.csv`, `flanker_sessions.csv`, `flanker_trials.csv`, `cbi_s_responses.csv`, `cbi_s_scores.csv`, and `task_attempts.csv`.
+8. Open the analysis-ready CSV files in `tables/`. Raw/minimized files include `ema.csv`, `sensing.csv`, task trial/session files, CBI-S item/score files, `pss10_responses.csv`, `pss10_scores.csv`, `vas_f_responses.csv`, `vas_f_scores.csv`, and `lab_timeline.csv`. Derived files are `sensing_daily.csv`, `sensing_hourly.csv`, and `sensing_coverage.csv`.
 9. Verify receipt before performing archive and reset.
 10. Archive and reset only after confirming the participant ID and re-entering the researcher PIN.
 
@@ -292,7 +309,7 @@ Five failed PIN attempts lock researcher access for five minutes. Reset preserve
 - Events are append-only and study state is reconstructed from encrypted metadata and events.
 - `.dwie` exports use AES-256-GCM encryption.
 - PBKDF2-HMAC-SHA256 derives the export key from a password using a random salt and 310,000 iterations.
-- The encrypted archive contains a manifest, SHA-256 checksums, versioned grouped NDJSON events, normalized EMA/sensing/assessment CSV tables, and a data dictionary.
+- The encrypted archive contains a manifest, SHA-256 checksums, versioned grouped NDJSON events, normalized EMA/sensing/assessment CSV tables, and a data dictionary. Schema 4 exports preserve older schema 1–3 events without rewriting their meaning.
 - The reader authenticates and verifies every checksum before writing plaintext. Successful extraction is atomic; failed verification leaves no partial dataset.
 
 Never commit `.dwie` exports, participant data, passwords, signing keys, or credentials to GitHub.

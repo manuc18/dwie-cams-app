@@ -3,7 +3,10 @@ import 'dart:convert';
 
 import 'package:dwie_cams_app/export/study_export_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
+import 'package:dwie_cams_app/study/lab_assessment.dart';
+import 'package:dwie_cams_app/study/pss10_instrument.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/study/vas_f_instrument.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -78,6 +81,7 @@ void main() {
           type: EventType.battery,
           sourceTime: SourceTimestamp.parse('2026-12-01T09:02:00+05:30'),
           appVersion: '1.1.0',
+          schemaVersion: 3,
           payload: const <String, Object?>{
             'level_percent': 82,
             'charging_state': 'charging',
@@ -128,6 +132,81 @@ void main() {
             'interval_end': '2026-12-01T03:45:00.000Z',
             'interval_key': 'fixture:productivity',
           },
+        ),
+        StudyEvent.create(
+          id: 'lab-start-1',
+          enrollment: enrollment,
+          type: EventType.labStarted,
+          sourceTime: SourceTimestamp.parse('2026-12-08T09:00:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: const <String, Object?>{},
+        ),
+        StudyEvent.create(
+          id: 'pss-1',
+          enrollment: enrollment,
+          type: EventType.pss10Submitted,
+          sourceTime: SourceTimestamp.parse('2026-12-08T09:02:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: Pss10Response(<int, int>{
+            for (var item = 1; item <= 10; item++) item: 2,
+          }).toJson(),
+        ),
+        StudyEvent.create(
+          id: 'vas-pre-1',
+          enrollment: enrollment,
+          type: EventType.vasFSubmitted,
+          sourceTime: SourceTimestamp.parse('2026-12-08T09:06:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: VasFResponse(
+            phase: LabAssessmentPhase.preExperiment,
+            responses: <int, int>{
+              for (var item = 1; item <= 18; item++) item: 40,
+            },
+          ).toJson(),
+        ),
+        StudyEvent.create(
+          id: 'lab-experiment-start-1',
+          enrollment: enrollment,
+          type: EventType.labExperimentStarted,
+          sourceTime: SourceTimestamp.parse('2026-12-08T09:06:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: const <String, Object?>{},
+        ),
+        StudyEvent.create(
+          id: 'lab-experiment-end-1',
+          enrollment: enrollment,
+          type: EventType.labExperimentEnded,
+          sourceTime: SourceTimestamp.parse('2026-12-08T10:00:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: const <String, Object?>{},
+        ),
+        StudyEvent.create(
+          id: 'vas-post-1',
+          enrollment: enrollment,
+          type: EventType.vasFSubmitted,
+          sourceTime: SourceTimestamp.parse('2026-12-08T10:04:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: VasFResponse(
+            phase: LabAssessmentPhase.postExperiment,
+            responses: <int, int>{
+              for (var item = 1; item <= 18; item++) item: 60,
+            },
+          ).toJson(),
+        ),
+        StudyEvent.create(
+          id: 'lab-end-1',
+          enrollment: enrollment,
+          type: EventType.labEnded,
+          sourceTime: SourceTimestamp.parse('2026-12-08T10:05:00+05:30'),
+          appVersion: '1.3.0',
+          labSessionId: 'lab-session-1',
+          payload: const <String, Object?>{},
         ),
         StudyEvent.create(
           id: 'pvt-start-1',
@@ -260,8 +339,8 @@ void main() {
     expect(verified.manifest['participant_id'], 'DWIE-P001');
     expect(verified.manifest['deployment_id'], 'deployment-1');
     expect(verified.manifest['protocol_version'], '1.0');
-    expect(verified.manifest['schema_version'], 3);
-    expect(verified.manifest['schema_versions'], <Object?>[1, 2, 3]);
+    expect(verified.manifest['schema_version'], 4);
+    expect(verified.manifest['schema_versions'], <Object?>[1, 2, 3, 4]);
     expect(
       verified.files.keys,
       containsAll(<String>[
@@ -269,6 +348,11 @@ void main() {
         'events/coverage.ndjson',
         'tables/ema.csv',
         'tables/lab_markers.csv',
+        'tables/lab_timeline.csv',
+        'tables/pss10_responses.csv',
+        'tables/pss10_scores.csv',
+        'tables/vas_f_responses.csv',
+        'tables/vas_f_scores.csv',
         'tables/pvt_sessions.csv',
         'tables/pvt_trials.csv',
         'tables/flanker_sessions.csv',
@@ -376,6 +460,36 @@ void main() {
     expect(dictionary, contains('sensing-features-v1'));
     expect(dictionary, contains('proxy, not verified walking'));
     expect(dictionary, contains('seconds'));
+
+    final pssResponses = utf8.decode(
+      verified.files['tables/pss10_responses.csv']!,
+    );
+    expect(pssResponses, contains('"pss-10-en-v1"'));
+    expect(pssResponses, contains('"pss-10-sum-v1"'));
+    expect(pssResponses, contains('"reverse_scored"'));
+    expect(pssResponses, contains('"scored_value"'));
+    expect(pssResponses, isNot(contains('postExperiment')));
+    final pssScores = utf8.decode(verified.files['tables/pss10_scores.csv']!);
+    expect(pssScores, contains('"total_score"'));
+    expect(pssScores, contains('"20"'));
+
+    final vasResponses = utf8.decode(
+      verified.files['tables/vas_f_responses.csv']!,
+    );
+    expect(vasResponses, contains('"left_anchor"'));
+    expect(vasResponses, contains('"right_anchor"'));
+    expect(vasResponses, contains('"points_0_100"'));
+    expect(vasResponses, contains('"preExperiment"'));
+    expect(vasResponses, contains('"postExperiment"'));
+    final vasScores = utf8.decode(verified.files['tables/vas_f_scores.csv']!);
+    expect(vasScores, contains('"fatigue_score"'));
+    expect(vasScores, contains('"energy_score"'));
+    final timeline = utf8.decode(verified.files['tables/lab_timeline.csv']!);
+    expect(timeline, contains('"labExperimentStarted"'));
+    expect(timeline, contains('"labExperimentEnded"'));
+    expect(timeline, contains('"lab-session-1"'));
+    expect(dictionary, contains('PSS-10 total'));
+    expect(dictionary, contains('VAS-F fatigue and energy'));
   });
 
   test('distinguishes wrong passwords and corrupted ciphertext', () async {

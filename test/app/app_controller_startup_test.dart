@@ -48,7 +48,7 @@ void main() {
   });
 
   test(
-    'upgrades stored protocol metadata before writing schema 3 events',
+    'upgrades stored protocol metadata before writing schema 4 events',
     () async {
       final repository = MemoryStudyRepository();
       await repository.initialize();
@@ -95,9 +95,9 @@ void main() {
         ),
       );
 
-      expect((await repository.loadProtocol())!.schemaVersion, 3);
+      expect((await repository.loadProtocol())!.schemaVersion, 4);
       expect((await repository.events()).first.schemaVersion, 2);
-      expect((await repository.events()).last.schemaVersion, 3);
+      expect((await repository.events()).last.schemaVersion, 4);
     },
   );
 

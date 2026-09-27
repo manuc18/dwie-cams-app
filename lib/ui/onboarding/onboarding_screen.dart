@@ -16,7 +16,9 @@ final class OnboardingScreen extends StatefulWidget {
 final class _OnboardingScreenState extends State<OnboardingScreen> {
   final _formKey = GlobalKey<FormState>();
   final _participantController = TextEditingController();
-  final _protocolController = TextEditingController(text: '1.0');
+  final _protocolController = TextEditingController(
+    text: StudySchema.protocolVersion,
+  );
   var _step = 0;
   var _acknowledged = false;
   late DateTime _labDate;

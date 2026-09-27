@@ -5,7 +5,8 @@ enum StudyPhase { preStudy, baseline, lab, followUp, complete }
 enum EmaPeriod { morning, evening }
 
 abstract final class StudySchema {
-  static const currentVersion = 3;
+  static const currentVersion = 4;
+  static const protocolVersion = '1.3';
 }
 
 final class Enrollment {
@@ -144,7 +145,7 @@ final class StudyProtocolConfig {
     eveningEnd: StudyTime.fromJson(
       (json['evening_end']! as Map<Object?, Object?>).cast<String, Object?>(),
     ),
-    schemaVersion: json['schema_version']! as int,
+    schemaVersion: (json['schema_version'] as num?)?.toInt() ?? 1,
   );
 
   @override
@@ -407,7 +408,7 @@ final class StudyEvent {
     sourceTime: SourceTimestamp.fromJson(json),
     protocolVersion: json['protocol_version']! as String,
     appVersion: json['app_version']! as String,
-    schemaVersion: json['schema_version']! as int,
+    schemaVersion: (json['schema_version'] as num?)?.toInt() ?? 1,
     payload: Map<String, Object?>.unmodifiable(
       (json['payload']! as Map<Object?, Object?>).cast<String, Object?>(),
     ),

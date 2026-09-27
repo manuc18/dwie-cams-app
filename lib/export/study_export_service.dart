@@ -10,7 +10,9 @@ import 'package:path/path.dart' as path;
 import '../sensing/sensing_feature_deriver.dart';
 import '../storage/study_repository.dart';
 import '../study/ema_instrument.dart';
+import '../study/pss10_instrument.dart';
 import '../study/study_models.dart';
+import '../study/vas_f_instrument.dart';
 
 typedef ExportRandomBytes = List<int> Function(int count);
 
@@ -303,6 +305,21 @@ final class StudyExportService implements StudyExporter {
         EventType.labEnded,
       }),
     );
+    files['tables/lab_timeline.csv'] = utf8.encode(
+      _labTimelineCsv(snapshot.events),
+    );
+    files['tables/pss10_responses.csv'] = utf8.encode(
+      _pss10ResponsesCsv(snapshot.events),
+    );
+    files['tables/pss10_scores.csv'] = utf8.encode(
+      _pss10ScoresCsv(snapshot.events),
+    );
+    files['tables/vas_f_responses.csv'] = utf8.encode(
+      _vasFResponsesCsv(snapshot.events),
+    );
+    files['tables/vas_f_scores.csv'] = utf8.encode(
+      _vasFScoresCsv(snapshot.events),
+    );
     files['tables/coverage.csv'] = utf8.encode(
       _eventCsv(snapshot.events, <EventType>{
         EventType.emaMissed,
@@ -356,7 +373,13 @@ final class StudyExportService implements StudyExporter {
     EventType.pvtCompleted ||
     EventType.flankerCompleted ||
     EventType.cbiSSubmitted => 'tasks',
-    EventType.labStarted || EventType.labEnded => 'lab',
+    EventType.labStarted ||
+    EventType.labQuestionnaireDraftSaved ||
+    EventType.pss10Submitted ||
+    EventType.vasFSubmitted ||
+    EventType.labExperimentStarted ||
+    EventType.labExperimentEnded ||
+    EventType.labEnded => 'lab',
     EventType.permissionChanged || EventType.collectionHealth => 'coverage',
     EventType.screen ||
     EventType.appUsage ||
@@ -485,6 +508,217 @@ final class StudyExportService implements StudyExporter {
           ].map(_csv).join(','),
         );
       }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static const _labEventTypes = <EventType>{
+    EventType.labStarted,
+    EventType.pss10Submitted,
+    EventType.vasFSubmitted,
+    EventType.labExperimentStarted,
+    EventType.labExperimentEnded,
+    EventType.labEnded,
+  };
+
+  static List<Object?> _labBase(StudyEvent event) => <Object?>[
+    event.id,
+    event.participantId,
+    event.deploymentId,
+    event.labSessionId,
+    event.studyDay,
+    event.sourceTime.sourceIso8601,
+    event.sourceTime.utcTimestamp.toIso8601String(),
+    event.sourceTime.sourceOffsetMinutes,
+    event.protocolVersion,
+    event.appVersion,
+    event.schemaVersion,
+  ];
+
+  static const _labHeader = <String>[
+    'event_id',
+    'participant_id',
+    'deployment_id',
+    'lab_session_id',
+    'study_day',
+    'source_timestamp',
+    'utc_timestamp',
+    'source_offset_minutes',
+    'protocol_version',
+    'app_version',
+    'schema_version',
+  ];
+
+  static String _labTimelineCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._labHeader,
+        'event_type',
+        'assessment_phase',
+        'instrument_version',
+        'scoring_version',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => _labEventTypes.contains(event.type),
+    )) {
+      rows.add(
+        <Object?>[
+          ..._labBase(event),
+          event.type.name,
+          event.payload['assessment_phase'],
+          event.payload['instrument_version'],
+          event.payload['scoring_version'],
+        ].map(_csv).join(','),
+      );
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _pss10ResponsesCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._labHeader,
+        'assessment_phase',
+        'instrument_version',
+        'scoring_version',
+        'item_number',
+        'item_text',
+        'response',
+        'response_anchor',
+        'reverse_scored',
+        'scored_value',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => event.type == EventType.pss10Submitted,
+    )) {
+      final responses = event.payload['responses'];
+      if (responses is! Map<Object?, Object?>) continue;
+      for (final item in Pss10Instrument.items) {
+        final value = responses[item.number.toString()];
+        if (value is! num ||
+            !Pss10Instrument.anchors.containsKey(value.toInt())) {
+          continue;
+        }
+        final response = value.toInt();
+        rows.add(
+          <Object?>[
+            ..._labBase(event),
+            'preExperiment',
+            event.payload['instrument_version'],
+            event.payload['scoring_version'],
+            item.number,
+            item.prompt,
+            response,
+            Pss10Instrument.anchors[response],
+            item.reverseScored,
+            item.reverseScored ? 4 - response : response,
+          ].map(_csv).join(','),
+        );
+      }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _pss10ScoresCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._labHeader,
+        'assessment_phase',
+        'instrument_version',
+        'scoring_version',
+        'total_score',
+        'scale_min',
+        'scale_max',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => event.type == EventType.pss10Submitted,
+    )) {
+      rows.add(
+        <Object?>[
+          ..._labBase(event),
+          'preExperiment',
+          event.payload['instrument_version'],
+          event.payload['scoring_version'],
+          event.payload['total_score'],
+          0,
+          40,
+        ].map(_csv).join(','),
+      );
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _vasFResponsesCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._labHeader,
+        'assessment_phase',
+        'instrument_version',
+        'scoring_version',
+        'item_number',
+        'domain',
+        'left_anchor',
+        'right_anchor',
+        'response',
+        'unit',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => event.type == EventType.vasFSubmitted,
+    )) {
+      final responses = event.payload['responses'];
+      if (responses is! Map<Object?, Object?>) continue;
+      for (final item in VasFInstrument.items) {
+        final value = responses[item.number.toString()];
+        if (value is! num) continue;
+        rows.add(
+          <Object?>[
+            ..._labBase(event),
+            event.payload['assessment_phase'],
+            event.payload['instrument_version'],
+            event.payload['scoring_version'],
+            item.number,
+            item.domain.name,
+            item.leftAnchor,
+            item.rightAnchor,
+            value.toInt(),
+            'points_0_100',
+          ].map(_csv).join(','),
+        );
+      }
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _vasFScoresCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._labHeader,
+        'assessment_phase',
+        'instrument_version',
+        'scoring_version',
+        'fatigue_score',
+        'energy_score',
+        'unit',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => event.type == EventType.vasFSubmitted,
+    )) {
+      rows.add(
+        <Object?>[
+          ..._labBase(event),
+          event.payload['assessment_phase'],
+          event.payload['instrument_version'],
+          event.payload['scoring_version'],
+          event.payload['fatigue_score'],
+          event.payload['energy_score'],
+          'points_0_100',
+        ].map(_csv).join(','),
+      );
     }
     return '${rows.join('\n')}\n';
   }
@@ -877,6 +1111,36 @@ final class StudyExportService implements StudyExporter {
         '*_sample_count and collection_heartbeat_count',
         'Observed samples used to assess phone and sensor coverage',
         'count; zero means none observed for that local day',
+      ],
+      <String>[
+        'tables/pss10_scores.csv',
+        'total_score',
+        'PSS-10 total from the pre-experiment laboratory assessment only',
+        'PSS-10 total: 0-40; items 4, 5, 7, and 8 reverse-scored',
+      ],
+      <String>[
+        'tables/pss10_responses.csv',
+        'response and scored_value',
+        'Raw PSS-10 response and value after item-key reversal',
+        'response 0-4; scored_value 0-4',
+      ],
+      <String>[
+        'tables/vas_f_responses.csv',
+        'response',
+        'Electronic continuous VAS-F item response',
+        'integer points 0-100; anchors retained per item',
+      ],
+      <String>[
+        'tables/vas_f_scores.csv',
+        'fatigue_score and energy_score',
+        'VAS-F fatigue and energy arithmetic means by assessment phase',
+        'points 0-100; preExperiment and postExperiment',
+      ],
+      <String>[
+        'tables/lab_timeline.csv',
+        'event_type',
+        'Ordered supervised laboratory milestones and assessments',
+        'labStarted, pss10Submitted, vasFSubmitted, labExperimentStarted, labExperimentEnded, labEnded',
       ],
     ];
     return '${rows.map((row) => row.map(_csv).join(',')).join('\n')}\n';
