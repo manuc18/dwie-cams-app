@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('participant ID'), findsOneWidget);
   });
 
-  testWidgets('shows ordered lab controls only on Day zero', (
+  testWidgets('starts the lab flow only on Day zero', (
     WidgetTester tester,
   ) async {
     final fixture = await buildController('2026-12-08T09:00:00+05:30');
@@ -95,8 +95,6 @@ void main() {
       find.widgetWithText(FilledButton, 'End lab session'),
       findsOneWidget,
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'End lab session'));
-    await tester.pumpAndSettle();
-    expect(find.text('Lab session complete'), findsOneWidget);
+    expect(await fixture.repository.events(type: EventType.labEnded), isEmpty);
   });
 }

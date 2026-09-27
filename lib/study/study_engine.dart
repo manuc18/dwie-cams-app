@@ -2,9 +2,12 @@ import '../storage/study_repository.dart';
 import 'cbi_s_instrument.dart';
 import 'cbi_s_scoring.dart';
 import 'ema_instrument.dart';
+import 'lab_assessment.dart';
+import 'pss10_instrument.dart';
 import 'study_models.dart';
 import 'study_schedule.dart';
 import 'task_schedule.dart';
+import 'vas_f_instrument.dart';
 
 typedef TimestampProvider = SourceTimestamp Function();
 typedef IdProvider = String Function();
@@ -39,6 +42,13 @@ final class StudyEngine {
     _assertInitialized();
     final currentDay = schedule.relativeDayAt(_now().localCalendarDate);
     return StudySnapshot.fromEvents(_events, currentDay: currentDay);
+  }
+
+  String get _labSessionId => 'lab-${enrollment.deploymentId}';
+
+  LabAssessmentState get labAssessment {
+    _assertInitialized();
+    return LabAssessmentState.fromEvents(_events, labSessionId: _labSessionId);
   }
 
   Future<void> initialize() async {
@@ -316,34 +326,147 @@ final class StudyEngine {
   Future<void> startLabSession() async {
     _assertInitialized();
     final timestamp = _now();
-    final current = snapshot;
     if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
-        current.labStarted) {
-      throw const InvalidLabTransitionException();
+        labAssessment.stage != LabWorkflowStage.locked) {
+      throw InvalidLabTransitionException();
     }
     await _append(
       EventType.labStarted,
       timestamp,
       const <String, Object?>{},
-      labSessionId: 'lab-${enrollment.deploymentId}',
+      labSessionId: _labSessionId,
+    );
+  }
+
+  Future<void> submitLabPss10(Pss10Response response) async {
+    _assertInitialized();
+    final timestamp = _now();
+    if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
+        labAssessment.stage != LabWorkflowStage.prePss10) {
+      throw InvalidLabTransitionException();
+    }
+    await _append(
+      EventType.pss10Submitted,
+      timestamp,
+      response.toJson(),
+      labSessionId: _labSessionId,
+    );
+  }
+
+  Future<void> submitLabVasF(VasFResponse response) async {
+    _assertInitialized();
+    final timestamp = _now();
+    final expectedStage = response.phase == LabAssessmentPhase.preExperiment
+        ? LabWorkflowStage.preVasF
+        : LabWorkflowStage.postVasF;
+    if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
+        labAssessment.stage != expectedStage) {
+      throw InvalidLabTransitionException();
+    }
+    await _append(
+      EventType.vasFSubmitted,
+      timestamp,
+      response.toJson(),
+      labSessionId: _labSessionId,
+    );
+    if (response.phase == LabAssessmentPhase.preExperiment) {
+      await _append(
+        EventType.labExperimentStarted,
+        timestamp,
+        const <String, Object?>{},
+        labSessionId: _labSessionId,
+      );
+    } else {
+      await endLabSession();
+    }
+  }
+
+  Future<void> endLabExperiment() async {
+    _assertInitialized();
+    final timestamp = _now();
+    if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
+        labAssessment.stage != LabWorkflowStage.experiment) {
+      throw InvalidLabTransitionException();
+    }
+    await _append(
+      EventType.labExperimentEnded,
+      timestamp,
+      const <String, Object?>{},
+      labSessionId: _labSessionId,
     );
   }
 
   Future<void> endLabSession() async {
     _assertInitialized();
     final timestamp = _now();
-    final current = snapshot;
     if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
-        !current.labStarted ||
-        current.labEnded) {
-      throw const InvalidLabTransitionException();
+        labAssessment.stage != LabWorkflowStage.postVasF ||
+        !_events.any(
+          (event) =>
+              event.type == EventType.vasFSubmitted &&
+              event.payload['assessment_phase'] ==
+                  LabAssessmentPhase.postExperiment.name,
+        )) {
+      throw InvalidLabTransitionException();
     }
     await _append(
       EventType.labEnded,
       timestamp,
       const <String, Object?>{},
-      labSessionId: 'lab-${enrollment.deploymentId}',
+      labSessionId: _labSessionId,
     );
+  }
+
+  Future<void> saveLabQuestionnaireDraft({
+    required String instrument,
+    required LabAssessmentPhase phase,
+    required Map<int, int> responses,
+  }) async {
+    _assertInitialized();
+    final timestamp = _now();
+    if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab) {
+      throw InvalidLabTransitionException();
+    }
+    await _append(
+      EventType.labQuestionnaireDraftSaved,
+      timestamp,
+      <String, Object?>{
+        'instrument': instrument,
+        'assessment_phase': phase.name,
+        'responses': <String, int>{
+          for (final entry in responses.entries)
+            entry.key.toString(): entry.value,
+        },
+      },
+      labSessionId: _labSessionId,
+    );
+  }
+
+  Map<int, int> latestLabQuestionnaireDraft({
+    required String instrument,
+    required LabAssessmentPhase phase,
+  }) {
+    _assertInitialized();
+    for (final event in _events.reversed) {
+      final sameSubmission =
+          (instrument == Pss10Instrument.instrumentVersion &&
+              event.type == EventType.pss10Submitted) ||
+          (instrument == VasFInstrument.instrumentVersion &&
+              event.type == EventType.vasFSubmitted &&
+              event.payload['assessment_phase'] == phase.name);
+      if (sameSubmission) return <int, int>{};
+      if (event.type == EventType.labQuestionnaireDraftSaved &&
+          event.payload['instrument'] == instrument &&
+          event.payload['assessment_phase'] == phase.name) {
+        final raw = event.payload['responses'];
+        if (raw is Map<Object?, Object?>) {
+          return raw.map(
+            (key, value) => MapEntry(int.parse(key as String), value as int),
+          );
+        }
+      }
+    }
+    return <int, int>{};
   }
 
   Future<void> recordClockContextIfChanged() async {
@@ -579,8 +702,9 @@ final class ImmutableSubmissionException implements Exception {
   final EmaPeriod period;
 }
 
-final class InvalidLabTransitionException implements Exception {
-  const InvalidLabTransitionException();
+final class InvalidLabTransitionException extends StateError {
+  InvalidLabTransitionException()
+    : super('The requested laboratory transition is not allowed.');
 }
 
 final class InvalidTaskOrderException implements Exception {

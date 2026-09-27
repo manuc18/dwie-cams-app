@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 
 import '../notifications/ema_notification_service.dart';
 import '../study/cbi_s_instrument.dart';
+import '../study/lab_assessment.dart';
+import '../study/pss10_instrument.dart';
 import '../sensing/sensing_service.dart';
 import '../storage/study_repository.dart';
 import '../study/study_engine.dart';
 import '../study/study_models.dart';
 import '../study/study_schedule.dart';
 import '../study/task_schedule.dart';
+import '../study/vas_f_instrument.dart';
 
 final class AppController extends ChangeNotifier {
   AppController({
@@ -313,6 +316,37 @@ final class AppController extends ChangeNotifier {
     }
     await _runBusy(activeEngine.endLabSession);
   }
+
+  LabAssessmentState? get labAssessment => engine?.labAssessment;
+
+  Future<void> submitLabPss10(Pss10Response response) async =>
+      _runBusy(() async => engine?.submitLabPss10(response));
+
+  Future<void> submitLabVasF(VasFResponse response) async =>
+      _runBusy(() async => engine?.submitLabVasF(response));
+
+  Future<void> endLabExperiment() async =>
+      _runBusy(() async => engine?.endLabExperiment());
+
+  Future<void> saveLabQuestionnaireDraft({
+    required String instrument,
+    required LabAssessmentPhase phase,
+    required Map<int, int> responses,
+  }) async => engine?.saveLabQuestionnaireDraft(
+    instrument: instrument,
+    phase: phase,
+    responses: responses,
+  );
+
+  Map<int, int> latestLabQuestionnaireDraft({
+    required String instrument,
+    required LabAssessmentPhase phase,
+  }) =>
+      engine?.latestLabQuestionnaireDraft(
+        instrument: instrument,
+        phase: phase,
+      ) ??
+      <int, int>{};
 
   Future<RepositorySnapshot> repositorySnapshot() => _repository.snapshot();
 

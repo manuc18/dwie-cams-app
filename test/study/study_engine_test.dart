@@ -168,24 +168,30 @@ void main() {
     expect(missed.single.payload, containsPair('relative_day', -7));
   });
 
-  test('enforces ordered single-use lab markers on Day zero', () async {
-    await buildEngine('2026-12-08T09:00:00+05:30');
+  test(
+    'starts lab once and cannot end before supervised assessments',
+    () async {
+      await buildEngine('2026-12-08T09:00:00+05:30');
 
-    await expectLater(
-      engine.endLabSession(),
-      throwsA(isA<InvalidLabTransitionException>()),
-    );
-    await engine.startLabSession();
-    await expectLater(
-      engine.startLabSession(),
-      throwsA(isA<InvalidLabTransitionException>()),
-    );
-    currentTime = SourceTimestamp.parse('2026-12-08T11:00:00+05:30');
-    await engine.endLabSession();
+      await expectLater(
+        engine.endLabSession(),
+        throwsA(isA<InvalidLabTransitionException>()),
+      );
+      await engine.startLabSession();
+      await expectLater(
+        engine.startLabSession(),
+        throwsA(isA<InvalidLabTransitionException>()),
+      );
+      currentTime = SourceTimestamp.parse('2026-12-08T11:00:00+05:30');
+      await expectLater(
+        engine.endLabSession(),
+        throwsA(isA<InvalidLabTransitionException>()),
+      );
 
-    expect(engine.snapshot.labStarted, isTrue);
-    expect(engine.snapshot.labEnded, isTrue);
-  });
+      expect(engine.snapshot.labStarted, isTrue);
+      expect(engine.snapshot.labEnded, isFalse);
+    },
+  );
 
   test('rejects lab markers outside Day zero', () async {
     await buildEngine('2026-12-07T09:00:00+05:30');

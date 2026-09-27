@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:dwie_cams_app/app/app_controller.dart';
 import 'package:dwie_cams_app/app/dwie_app.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
