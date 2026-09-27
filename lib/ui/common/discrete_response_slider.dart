@@ -48,7 +48,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
     widget.onChanged(nearest);
   }
 
-  void _tap(TapDownDetails details, double width) {
+  void _tap(TapUpDetails details, double width) {
     setState(() => _dragValue = null);
     _report(_valueAt(details.localPosition.dx, width));
   }
@@ -99,7 +99,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
             return GestureDetector(
               key: const Key('response-slider'),
               behavior: HitTestBehavior.opaque,
-              onTapDown: (details) => _tap(details, width),
+              onTapUp: (details) => _tap(details, width),
               onHorizontalDragStart: (details) => _dragStart(details, width),
               onHorizontalDragUpdate: (details) => _dragUpdate(details, width),
               onHorizontalDragEnd: _dragEnd,

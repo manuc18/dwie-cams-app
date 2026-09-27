@@ -361,7 +361,7 @@ final class _PvtScreenState extends State<PvtScreen>
               height: responseSize,
               child: FilledButton(
                 key: const Key('pvt-response-button'),
-                onPressed: _tap,
+                onPressed: _starting ? null : _tap,
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF087F78),
                   foregroundColor: Colors.white,

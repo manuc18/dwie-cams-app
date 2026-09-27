@@ -87,6 +87,7 @@ void main() {
     await tester.drag(control, const Offset(0, -160));
     await tester.pump();
     expect(tester.getTopLeft(control).dy, lessThan(before));
+    expect(value, isNull);
   });
 
   testWidgets('VAS has no default and reaches both edge values by drag', (

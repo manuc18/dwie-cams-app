@@ -59,7 +59,7 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
           return GestureDetector(
             key: const Key('vas-slider-touch-region'),
             behavior: HitTestBehavior.opaque,
-            onTapDown: (details) {
+            onTapUp: (details) {
               setState(() => _dragValue = null);
               _update(details.localPosition.dx, width, dragging: false);
             },
