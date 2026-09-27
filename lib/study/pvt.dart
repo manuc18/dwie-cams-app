@@ -9,6 +9,7 @@ final class PvtProtocol {
     required this.minimumDelay,
     required this.maximumDelay,
     required this.responseTimeout,
+    this.minimumValidResponseMs = 100,
     required this.lapseThresholdMs,
     this.falseStartFeedback = const Duration(milliseconds: 500),
     this.responseFeedback = const Duration(seconds: 1),
@@ -17,8 +18,9 @@ final class PvtProtocol {
     practiceDuration: Duration(seconds: 10),
     scoredDuration: Duration(minutes: 3),
     minimumDelay: Duration.zero,
-    maximumDelay: Duration(seconds: 4),
+    maximumDelay: Duration(seconds: 3),
     responseTimeout: Duration(seconds: 30),
+    minimumValidResponseMs: 100,
     lapseThresholdMs: 355,
   );
   final Duration practiceDuration,
@@ -26,7 +28,7 @@ final class PvtProtocol {
       minimumDelay,
       maximumDelay,
       responseTimeout;
-  final int lapseThresholdMs;
+  final int minimumValidResponseMs, lapseThresholdMs;
   final Duration falseStartFeedback, responseFeedback;
 }
 
@@ -45,7 +47,10 @@ final class PvtClassifier {
     if (responseMs == null || responseMs < 0) {
       throw ArgumentError('responseMs is required');
     }
-    return responseMs <= PvtProtocol.standard.lapseThresholdMs
+    if (responseMs < PvtProtocol.standard.minimumValidResponseMs) {
+      return PvtClassification.falseStart;
+    }
+    return responseMs < PvtProtocol.standard.lapseThresholdMs
         ? PvtClassification.valid
         : PvtClassification.lapse;
   }
@@ -53,26 +58,33 @@ final class PvtClassifier {
 
 final class PvtTrial {
   const PvtTrial({
+    this.trialIndex,
     this.responseMs,
     required this.classification,
     this.delayMs,
     this.targetOnsetMonotonicMs,
+    this.responseMonotonicMs,
     this.sourceTimestamp,
     this.utcTimestamp,
     this.sourceOffsetMinutes,
   });
+  final int? trialIndex;
   final int? responseMs;
   final int? delayMs;
   final int? targetOnsetMonotonicMs;
+  final int? responseMonotonicMs;
   final String? sourceTimestamp, utcTimestamp;
   final int? sourceOffsetMinutes;
   final PvtClassification classification;
   Map<String, Object?> toJson() => <String, Object?>{
+    if (trialIndex != null) 'trial_index': trialIndex,
     'classification': classification.name,
     if (responseMs != null) 'response_ms': responseMs,
     if (delayMs != null) 'delay_ms': delayMs,
     if (targetOnsetMonotonicMs != null)
       'target_onset_monotonic_ms': targetOnsetMonotonicMs,
+    if (responseMonotonicMs != null)
+      'response_monotonic_ms': responseMonotonicMs,
     if (sourceTimestamp != null) 'source_timestamp': sourceTimestamp,
     if (utcTimestamp != null) 'utc_timestamp': utcTimestamp,
     if (sourceOffsetMinutes != null)
@@ -94,6 +106,7 @@ final class PvtSummary {
     required this.lapseRate,
     required this.fastest10PercentMeanMs,
     required this.slowest10PercentMeanMs,
+    required this.overallPerformanceScore,
   });
   factory PvtSummary.fromTrials(Iterable<PvtTrial> trials) {
     final all = trials.toList();
@@ -128,6 +141,7 @@ final class PvtSummary {
         lapseRate: 0,
         fastest10PercentMeanMs: 0,
         slowest10PercentMeanMs: 0,
+        overallPerformanceScore: all.isEmpty ? 0 : 1,
       );
     }
     final mean = values.reduce((a, b) => a + b) / values.length;
@@ -161,6 +175,16 @@ final class PvtSummary {
       lapseRate: lapseCount / values.length,
       fastest10PercentMeanMs: average(values.take(decileCount)),
       slowest10PercentMeanMs: average(values.skip(values.length - decileCount)),
+      overallPerformanceScore:
+          1 -
+          (all
+                  .where(
+                    (t) =>
+                        t.classification == PvtClassification.falseStart ||
+                        t.classification == PvtClassification.lapse,
+                  )
+                  .length /
+              all.length),
     );
   }
   final int trialCount,
@@ -174,7 +198,8 @@ final class PvtSummary {
       reciprocalSpeed,
       lapseRate,
       fastest10PercentMeanMs,
-      slowest10PercentMeanMs;
+      slowest10PercentMeanMs,
+      overallPerformanceScore;
   Map<String, Object?> toJson() => <String, Object?>{
     'trial_count': trialCount,
     'valid_response_count': validResponseCount,
@@ -188,6 +213,7 @@ final class PvtSummary {
     'slowest_10_percent_mean_ms': slowest10PercentMeanMs,
     'false_start_count': falseStartCount,
     'omission_count': omissionCount,
+    'overall_performance_score': overallPerformanceScore,
   };
 }
 
