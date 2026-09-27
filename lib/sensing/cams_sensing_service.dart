@@ -4,13 +4,57 @@ import 'package:carp_apps_package/apps.dart';
 import 'package:carp_connectivity_package/connectivity.dart';
 import 'package:carp_core/carp_core.dart' hide Smartphone;
 import 'package:carp_mobile_sensing/carp_mobile_sensing.dart';
-import 'package:flutter/widgets.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../storage/study_repository.dart';
 import '../study/study_models.dart';
 import 'android_study_bridge.dart';
 import 'sensing_service.dart';
+
+/// Builds the local Phase 1 sensing protocol.
+///
+/// CARP's [PeriodicTrigger] fires immediately whenever sensing resumes and then
+/// once per period. [HistoricSamplingConfiguration.lastTime] is advanced by
+/// CARP after each successful measurement, so app-usage reads continue from
+/// the preceding checkpoint instead of repeatedly querying the same history.
+SmartphoneStudyProtocol buildDwieProtocol(Enrollment enrollment) {
+  final phone = Smartphone();
+  final protocol = SmartphoneStudyProtocol(
+    ownerId: 'DWIE',
+    name: 'DWIE Phase 1 ${enrollment.protocolVersion}',
+    applicationName: 'dwie_cams_app',
+  )..addPrimaryDevice(phone);
+  protocol.addParticipantRole(ParticipantRole('Participant'));
+  protocol.addTaskControl(
+    ImmediateTrigger(),
+    BackgroundTask(
+      measures: <Measure>[
+        Measure(type: DeviceSamplingPackage.HEARTBEAT),
+        Measure(type: DeviceSamplingPackage.BATTERY_STATE),
+        Measure(type: DeviceSamplingPackage.SCREEN_EVENT),
+        Measure(type: SensorSamplingPackage.STEP_EVENT),
+        Measure(type: ConnectivitySamplingPackage.CONNECTIVITY),
+      ],
+    ),
+    phone,
+  );
+  protocol.addTaskControl(
+    PeriodicTrigger(period: const Duration(minutes: 15)),
+    BackgroundTask(
+      measures: <Measure>[
+        Measure(
+          type: AppsSamplingPackage.APP_USAGE,
+          samplingConfiguration: HistoricSamplingConfiguration(
+            past: const Duration(minutes: 15),
+            future: Duration.zero,
+          ),
+        ),
+      ],
+    ),
+    phone,
+  );
+  return protocol;
+}
 
 final class CamsSensingService implements SensingService {
   CamsSensingService({
@@ -103,33 +147,8 @@ final class CamsSensingService implements SensingService {
       backgroundNotificationText: 'Your approved study sensors are active.',
     );
 
-    final phone = Smartphone();
-    final protocol = SmartphoneStudyProtocol(
-      ownerId: 'DWIE',
-      name: 'DWIE Phase 1 ${enrollment.protocolVersion}',
-      applicationName: 'dwie_cams_app',
-    )..addPrimaryDevice(phone);
-    protocol.addParticipantRole(ParticipantRole('Participant'));
-    protocol.addTaskControl(
-      ImmediateTrigger(),
-      BackgroundTask(
-        measures: <Measure>[
-          Measure(type: DeviceSamplingPackage.HEARTBEAT),
-          Measure(type: DeviceSamplingPackage.BATTERY_STATE),
-          Measure(type: DeviceSamplingPackage.SCREEN_EVENT),
-          Measure(type: SensorSamplingPackage.STEP_EVENT),
-          Measure(type: ConnectivitySamplingPackage.CONNECTIVITY),
-        ],
-      ),
-      phone,
-    );
-    protocol.addTaskControl(
-      AppLifecycleTrigger(<AppLifecycleState>{AppLifecycleState.resumed}),
-      BackgroundTask(
-        measures: <Measure>[Measure(type: AppsSamplingPackage.APP_USAGE)],
-      ),
-      phone,
-    );
+    final protocol = buildDwieProtocol(enrollment);
+    final phone = protocol.primaryDevice as Smartphone;
 
     var study = _client.getStudy(enrollment.deploymentId, phone.roleName);
     study ??= await _client.addStudyFromProtocol(

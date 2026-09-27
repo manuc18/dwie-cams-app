@@ -128,7 +128,9 @@ final class _PermissionCard extends StatelessWidget {
   ),
   PermissionKind.usageAccess => (
     title: 'App-use categories',
-    body: 'Records time by broad category, never app names or content.',
+    body:
+        'About every 15 minutes, records time by broad category while study '
+        'collection is active—never app names, activity inside apps, or content.',
     icon: Icons.apps_outlined,
   ),
   PermissionKind.batteryOptimization => (

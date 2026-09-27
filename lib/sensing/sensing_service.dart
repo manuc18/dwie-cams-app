@@ -199,7 +199,12 @@ final class CamsMeasurementMapper {
     SourceTimestamp timestamp,
   ) async {
     final rawUsage = data['usage'];
-    if (rawUsage is! Map<Object?, Object?>) {
+    final intervalStart = _utcDateTime(data['start']);
+    final intervalEnd = _utcDateTime(data['end']);
+    if (rawUsage is! Map<Object?, Object?> ||
+        intervalStart == null ||
+        intervalEnd == null ||
+        !intervalEnd.isAfter(intervalStart)) {
       return const CamsMappingResult.ignored('malformed_measurement');
     }
     final secondsByCategory = <String, int>{};
@@ -213,6 +218,9 @@ final class CamsMeasurementMapper {
       if (duration is! num || duration <= 0) {
         continue;
       }
+      final durationSeconds =
+          duration.toInt() ~/ Duration.microsecondsPerSecond;
+      if (durationSeconds <= 0) continue;
       final packageName = info['packageName'] is String
           ? info['packageName']! as String
           : entry.key! as String;
@@ -224,9 +232,8 @@ final class CamsMeasurementMapper {
           : 'other';
       secondsByCategory.update(
         category,
-        (int value) =>
-            value + duration.toInt() ~/ Duration.microsecondsPerSecond,
-        ifAbsent: () => duration.toInt() ~/ Duration.microsecondsPerSecond,
+        (int value) => value + durationSeconds,
+        ifAbsent: () => durationSeconds,
       );
     }
     final categories = secondsByCategory.keys.toList()..sort();
@@ -237,10 +244,24 @@ final class CamsMeasurementMapper {
               _event(EventType.appUsage, timestamp, <String, Object?>{
                 'category': category,
                 'duration_seconds': secondsByCategory[category],
+                'interval_start': intervalStart.toIso8601String(),
+                'interval_end': intervalEnd.toIso8601String(),
+                'interval_key':
+                    '${intervalStart.microsecondsSinceEpoch}:'
+                    '${intervalEnd.microsecondsSinceEpoch}:$category',
               }),
         ),
       ),
     );
+  }
+
+  DateTime? _utcDateTime(Object? value) {
+    if (value is! String) return null;
+    try {
+      return DateTime.parse(value).toUtc();
+    } on FormatException {
+      return null;
+    }
   }
 
   CamsMappingResult _single(
