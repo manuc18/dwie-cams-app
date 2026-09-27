@@ -77,6 +77,24 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
     });
   }
 
+  void _adjust(int direction) {
+    final values = widget.scale.values;
+    if (widget.value == null) {
+      widget.onChanged(direction > 0 ? values.first : values.last);
+      return;
+    }
+    final index = values.indexOf(widget.value!);
+    final nextIndex = (index + direction).clamp(0, values.length - 1);
+    widget.onChanged(values[nextIndex]);
+  }
+
+  int _adjustedValue(int direction) {
+    final values = widget.scale.values;
+    if (widget.value == null) return direction > 0 ? values.first : values.last;
+    final index = values.indexOf(widget.value!);
+    return values[(index + direction).clamp(0, values.length - 1)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = widget.value;
@@ -104,10 +122,18 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
               onHorizontalDragUpdate: (details) => _dragUpdate(details, width),
               onHorizontalDragEnd: _dragEnd,
               child: Semantics(
+                key: const Key('response-slider-semantics'),
                 slider: true,
+                label: 'Response scale',
                 value: selected == null
                     ? 'No response selected'
                     : '$selected, ${widget.scale.labelFor(selected)}',
+                increasedValue:
+                    '${_adjustedValue(1)}, ${widget.scale.labelFor(_adjustedValue(1))}',
+                decreasedValue:
+                    '${_adjustedValue(-1)}, ${widget.scale.labelFor(_adjustedValue(-1))}',
+                onIncrease: () => _adjust(1),
+                onDecrease: () => _adjust(-1),
                 child: SizedBox(
                   key: selected == null
                       ? const Key('unselected-response-slider')

@@ -101,6 +101,13 @@ void main() {
     await tester.pump();
     expect(find.text('Questions 13–15 of 25'), findsOneWidget);
     expect(find.text('Studies · Colleagues'), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Return to review'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Return to review'));
+    await tester.pump();
+    expect(find.text('Review your answers'), findsOneWidget);
   });
 
   testWidgets(

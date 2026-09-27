@@ -56,6 +56,15 @@ void main() {
       const Size(28, 28),
     );
     await gesture.up();
+
+    final semantics = tester.widget<Semantics>(
+      find.byKey(const Key('response-slider-semantics')),
+    );
+    expect(semantics.properties.onIncrease, isNotNull);
+    expect(semantics.properties.onDecrease, isNotNull);
+    semantics.properties.onDecrease!.call();
+    await tester.pump();
+    expect(value, 6);
   });
 
   testWidgets('horizontal slider gesture coexists with vertical scrolling', (
@@ -132,5 +141,15 @@ void main() {
     await tester.pump();
     expect(value, 100);
     await gesture.up();
+
+    final semantics = tester.widget<Semantics>(
+      find.byKey(const Key('vas-slider-semantics')),
+    );
+    expect(semantics.properties.label, contains('Not at all tired'));
+    expect(semantics.properties.onIncrease, isNotNull);
+    expect(semantics.properties.onDecrease, isNotNull);
+    semantics.properties.onDecrease!.call();
+    await tester.pump();
+    expect(value, 99);
   });
 }

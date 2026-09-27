@@ -23,6 +23,7 @@ final class _CbiSScreenState extends State<CbiSScreen> {
   var _page = 0;
   String? _attemptId;
   bool _finished = false;
+  bool _returnToReview = false;
 
   static const _itemsPerPage = 3;
   static const _pageCount = 9;
@@ -34,6 +35,28 @@ final class _CbiSScreenState extends State<CbiSScreen> {
 
   bool get _pageComplete =>
       _pageQuestions.every((question) => _answers.containsKey(question.number));
+
+  void _continue() {
+    setState(() {
+      if (_returnToReview) {
+        _returnToReview = false;
+        _page = _pageCount;
+      } else {
+        _page++;
+      }
+    });
+  }
+
+  void _back() {
+    setState(() {
+      if (_returnToReview) {
+        _returnToReview = false;
+        _page = _pageCount;
+      } else {
+        _page--;
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -119,14 +142,18 @@ final class _CbiSScreenState extends State<CbiSScreen> {
           child: Row(
             children: <Widget>[
               TextButton(
-                onPressed: _page > 0 ? () => setState(() => _page--) : null,
+                onPressed: _page > 0 || _returnToReview ? _back : null,
                 child: const Text('Back'),
               ),
               const Spacer(),
               FilledButton(
-                onPressed: _pageComplete ? () => setState(() => _page++) : null,
+                onPressed: _pageComplete ? _continue : null,
                 child: Text(
-                  _page == _pageCount - 1 ? 'Review answers' : 'Continue',
+                  _returnToReview
+                      ? 'Return to review'
+                      : _page == _pageCount - 1
+                      ? 'Review answers'
+                      : 'Continue',
                 ),
               ),
             ],
@@ -168,9 +195,10 @@ final class _CbiSScreenState extends State<CbiSScreen> {
                 '${_answers[question.number]} · '
                 '${CbiSInstrument.scale.labelFor(_answers[question.number]!)}',
               ),
-              onTap: () => setState(
-                () => _page = (question.number - 1) ~/ _itemsPerPage,
-              ),
+              onTap: () => setState(() {
+                _returnToReview = true;
+                _page = (question.number - 1) ~/ _itemsPerPage;
+              }),
             ),
           const SizedBox(height: 20),
           FilledButton(
@@ -181,7 +209,10 @@ final class _CbiSScreenState extends State<CbiSScreen> {
             child: const Text('Submit CBI-S'),
           ),
           TextButton(
-            onPressed: () => setState(() => _page = 0),
+            onPressed: () => setState(() {
+              _returnToReview = false;
+              _page = 0;
+            }),
             child: const Text('Change answers'),
           ),
         ],

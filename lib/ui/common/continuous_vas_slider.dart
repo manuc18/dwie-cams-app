@@ -37,6 +37,14 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
     widget.onChanged(next.round());
   }
 
+  void _adjust(int direction) {
+    if (widget.value == null) {
+      widget.onChanged(direction > 0 ? 0 : 100);
+      return;
+    }
+    widget.onChanged((widget.value! + direction).clamp(0, 100));
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -56,52 +64,67 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
           final shownValue = _dragValue ?? widget.value?.toDouble();
           const inset = _markerWidth / 2;
           final trackWidth = (width - _markerWidth).clamp(1.0, double.infinity);
-          return GestureDetector(
-            key: const Key('vas-slider-touch-region'),
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (details) {
-              setState(() => _dragValue = null);
-              _update(details.localPosition.dx, width, dragging: false);
-            },
-            onHorizontalDragStart: (details) =>
-                _update(details.localPosition.dx, width, dragging: true),
-            onHorizontalDragUpdate: (details) =>
-                _update(details.localPosition.dx, width, dragging: true),
-            onHorizontalDragEnd: (_) => setState(() => _dragValue = null),
-            child: SizedBox(
-              height: _touchHeight,
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: <Widget>[
-                  Positioned(
-                    left: inset,
-                    right: inset,
-                    child: Container(
-                      key: const Key('vas-slider-track'),
-                      height: _trackHeight,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.outline,
-                        borderRadius: BorderRadius.circular(_trackHeight / 2),
-                      ),
-                    ),
-                  ),
-                  if (shownValue != null)
+          return Semantics(
+            key: const Key('vas-slider-semantics'),
+            slider: true,
+            label:
+                'Visual analogue scale from ${widget.leftAnchor} to ${widget.rightAnchor}',
+            value: widget.value == null
+                ? 'No response selected'
+                : '${widget.value} of 100',
+            increasedValue:
+                '${widget.value == null ? 0 : (widget.value! + 1).clamp(0, 100)} of 100',
+            decreasedValue:
+                '${widget.value == null ? 100 : (widget.value! - 1).clamp(0, 100)} of 100',
+            onIncrease: () => _adjust(1),
+            onDecrease: () => _adjust(-1),
+            child: GestureDetector(
+              key: const Key('vas-slider-touch-region'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (details) {
+                setState(() => _dragValue = null);
+                _update(details.localPosition.dx, width, dragging: false);
+              },
+              onHorizontalDragStart: (details) =>
+                  _update(details.localPosition.dx, width, dragging: true),
+              onHorizontalDragUpdate: (details) =>
+                  _update(details.localPosition.dx, width, dragging: true),
+              onHorizontalDragEnd: (_) => setState(() => _dragValue = null),
+              child: SizedBox(
+                height: _touchHeight,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: <Widget>[
                     Positioned(
-                      key: widget.markerKey,
-                      left:
-                          inset +
-                          trackWidth * shownValue / 100 -
-                          _markerWidth / 2,
+                      left: inset,
+                      right: inset,
                       child: Container(
-                        width: _markerWidth,
-                        height: 36,
+                        key: const Key('vas-slider-track'),
+                        height: _trackHeight,
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.primary,
-                          borderRadius: BorderRadius.circular(12),
+                          color: Theme.of(context).colorScheme.outline,
+                          borderRadius: BorderRadius.circular(_trackHeight / 2),
                         ),
                       ),
                     ),
-                ],
+                    if (shownValue != null)
+                      Positioned(
+                        key: widget.markerKey,
+                        left:
+                            inset +
+                            trackWidth * shownValue / 100 -
+                            _markerWidth / 2,
+                        child: Container(
+                          width: _markerWidth,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primary,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           );
