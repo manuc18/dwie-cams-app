@@ -6,6 +6,7 @@ import 'package:dwie_cams_app/study/pvt.dart';
 import 'package:dwie_cams_app/study/lab_assessment.dart';
 import 'package:dwie_cams_app/study/pss10_instrument.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/ui/participant/cbi_s_screen.dart';
 import 'package:dwie_cams_app/ui/participant/participant_home_screen.dart';
 import 'package:dwie_cams_app/ui/participant/flanker_screen.dart';
 import 'package:dwie_cams_app/ui/participant/pvt_screen.dart';
@@ -221,5 +222,38 @@ void main() {
     await tester.pump();
     await tester.scrollUntilVisible(find.text('Next'), 200);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('CBI-S pairs remain usable on a compact Android viewport', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = AppController(
+      repository: await seededRepository(setupComplete: true),
+      sensingService: FakeSensingService(),
+      now: clockAt('2026-12-08T19:00:00+05:30'),
+      newId: sequentialIds(),
+      appVersion: '1.2.0',
+    );
+    await controller.initializeCore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: CbiSScreen(controller: controller, startAttempt: false),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Next'), 200);
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Questions 1–2 of 25'), findsOneWidget);
+    expect(find.byType(Slider), findsNWidgets(2));
   });
 }

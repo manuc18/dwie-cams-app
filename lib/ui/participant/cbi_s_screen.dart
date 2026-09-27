@@ -20,9 +20,21 @@ final class CbiSScreen extends StatefulWidget {
 
 final class _CbiSScreenState extends State<CbiSScreen> {
   final Map<int, int> _answers = <int, int>{};
-  var _index = 0;
+  var _page = 0;
   String? _attemptId;
   bool _finished = false;
+
+  static const _itemsPerPage = 2;
+  static const _pageCount = 13;
+
+  List<CbiSQuestion> get _pageQuestions => CbiSInstrument.questions
+      .skip(_page * _itemsPerPage)
+      .take(_itemsPerPage)
+      .toList(growable: false);
+
+  bool get _pageComplete =>
+      _pageQuestions.every((question) => _answers.containsKey(question.number));
+
   @override
   void initState() {
     super.initState();
@@ -30,7 +42,7 @@ final class _CbiSScreenState extends State<CbiSScreen> {
     final missing = CbiSInstrument.questions.indexWhere(
       (q) => !_answers.containsKey(q.number),
     );
-    _index = missing < 0 ? 24 : missing;
+    _page = missing < 0 ? _pageCount : missing ~/ _itemsPerPage;
     if (widget.startAttempt) unawaited(_startAttempt());
   }
 
@@ -44,65 +56,118 @@ final class _CbiSScreenState extends State<CbiSScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final question = CbiSInstrument.questions[_index];
     return Scaffold(
       appBar: AppBar(title: const Text('Student well-being check')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+      body: SafeArea(child: _page < _pageCount ? _questions() : _review()),
+    );
+  }
+
+  Widget _questions() {
+    final questions = _pageQuestions;
+    final first = questions.first.number;
+    final last = questions.last.number;
+    final progress = first == last
+        ? 'Question $first of 25'
+        : 'Questions $first–$last of 25';
+    return ListView(
+      key: ValueKey<int>(_page),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      children: <Widget>[
+        Text(progress, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 16),
+        for (final question in questions) ...<Widget>[
+          Text(
+            _heading(question.domain),
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(question.prompt, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          DiscreteResponseSlider(
+            scale: CbiSInstrument.scale,
+            value: _answers[question.number],
+            onChanged: (value) => _answer(question, value),
+          ),
+          const SizedBox(height: 24),
+        ],
+        Row(
           children: <Widget>[
-            Text(
-              _heading(question.domain),
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            Text('Question ${_index + 1} of 25'),
-            const SizedBox(height: 16),
-            Text(
-              question.prompt,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 24),
-            DiscreteResponseSlider(
-              scale: CbiSInstrument.scale,
-              value: _answers[question.number],
-              onChanged: (value) {
-                setState(() => _answers[question.number] = value);
-                unawaited(
-                  widget.controller.saveCbiSDraft(
-                    _answers,
-                    attemptId: _attemptId,
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 28),
-            FilledButton(
-              onPressed: _answers[question.number] == null || _attemptId == null
-                  ? null
-                  : () async {
-                      if (_index < 24) {
-                        setState(() => _index += 1);
-                      } else {
-                        await widget.controller.submitCbiS(
-                          CbiSResponse(_answers),
-                          attemptId: _attemptId,
-                        );
-                        _finished = true;
-                        if (context.mounted) Navigator.of(context).pop();
-                      }
-                    },
-              child: Text(_index == 24 ? 'Submit' : 'Next'),
-            ),
-            if (_index > 0)
+            if (_page > 0)
               TextButton(
-                onPressed: () => setState(() => _index -= 1),
+                onPressed: () => setState(() => _page--),
                 child: const Text('Back'),
               ),
+            const Spacer(),
+            FilledButton(
+              onPressed: _pageComplete ? () => setState(() => _page++) : null,
+              child: Text(_page == _pageCount - 1 ? 'Review answers' : 'Next'),
+            ),
           ],
         ),
+      ],
+    );
+  }
+
+  void _answer(CbiSQuestion question, int value) {
+    setState(() => _answers[question.number] = value);
+    unawaited(widget.controller.saveCbiSDraft(_answers, attemptId: _attemptId));
+  }
+
+  Widget _review() {
+    final complete = CbiSInstrument.questions.every(
+      (question) => _answers.containsKey(question.number),
+    );
+    return SingleChildScrollView(
+      key: const ValueKey<String>('cbi-review'),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'Review your answers',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          const Text('Tap any response to change it before submitting.'),
+          const SizedBox(height: 12),
+          for (final question in CbiSInstrument.questions)
+            ListTile(
+              key: Key('cbi-review-item-${question.number}'),
+              contentPadding: EdgeInsets.zero,
+              title: Text('${question.number}. ${question.prompt}'),
+              subtitle: const Text('Answered'),
+              trailing: Text(
+                '${_answers[question.number]} · '
+                '${CbiSInstrument.scale.labelFor(_answers[question.number]!)}',
+              ),
+              onTap: () => setState(
+                () => _page = (question.number - 1) ~/ _itemsPerPage,
+              ),
+            ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed:
+                complete && _attemptId != null && !widget.controller.isBusy
+                ? _submit
+                : null,
+            child: const Text('Submit CBI-S'),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _page = 0),
+            child: const Text('Change answers'),
+          ),
+        ],
       ),
     );
+  }
+
+  Future<void> _submit() async {
+    await widget.controller.submitCbiS(
+      CbiSResponse(_answers),
+      attemptId: _attemptId,
+    );
+    _finished = true;
+    if (mounted) Navigator.of(context).pop();
   }
 
   String _heading(CbiSDomain domain) => switch (domain) {

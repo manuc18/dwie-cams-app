@@ -18,19 +18,33 @@ final class DiscreteResponseSlider extends StatelessWidget {
       children: <Widget>[
         Text(
           selected == null
-              ? 'Move the slider to choose ${scale.values.first}–${scale.values.last}'
+              ? 'Choose a response'
               : '$selected · ${scale.labelFor(selected)}',
           key: const Key('selected-response'),
           textAlign: TextAlign.center,
         ),
-        Slider(
-          key: const Key('response-slider'),
-          min: scale.values.first.toDouble(),
-          max: scale.values.last.toDouble(),
-          divisions: scale.values.length - 1,
-          value: (selected ?? scale.values.first).toDouble(),
-          label: selected?.toString(),
-          onChanged: (next) => onChanged(next.round()),
+        SliderTheme(
+          key: selected == null
+              ? const Key('unselected-response-slider')
+              : const Key('selected-response-slider'),
+          data: SliderTheme.of(context).copyWith(
+            thumbShape: selected == null ? SliderComponentShape.noThumb : null,
+            overlayShape: selected == null
+                ? SliderComponentShape.noOverlay
+                : null,
+            activeTrackColor: selected == null
+                ? Theme.of(context).colorScheme.outlineVariant
+                : null,
+          ),
+          child: Slider(
+            key: const Key('response-slider'),
+            min: scale.values.first.toDouble(),
+            max: scale.values.last.toDouble(),
+            divisions: scale.values.length - 1,
+            value: (selected ?? scale.values.first).toDouble(),
+            label: selected?.toString(),
+            onChanged: (next) => onChanged(next.round()),
+          ),
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
