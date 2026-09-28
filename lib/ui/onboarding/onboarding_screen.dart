@@ -5,9 +5,14 @@ import '../../study/study_models.dart';
 import '../../study/study_schedule.dart';
 
 final class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({required this.controller, super.key});
+  const OnboardingScreen({
+    required this.controller,
+    this.onTaskPreview,
+    super.key,
+  });
 
   final AppController controller;
+  final VoidCallback? onTaskPreview;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -46,6 +51,7 @@ final class _OnboardingScreenState extends State<OnboardingScreen> {
             acknowledged: _acknowledged,
             onChanged: (bool value) => setState(() => _acknowledged = value),
             onContinue: _acknowledged ? () => setState(() => _step = 1) : null,
+            onTaskPreview: widget.onTaskPreview,
           ),
           1 => _buildEnrollment(context),
           _ => _buildConfirmation(context),
@@ -183,11 +189,13 @@ final class _Introduction extends StatelessWidget {
     required this.acknowledged,
     required this.onChanged,
     required this.onContinue,
+    this.onTaskPreview,
   });
 
   final bool acknowledged;
   final ValueChanged<bool> onChanged;
   final VoidCallback? onContinue;
+  final VoidCallback? onTaskPreview;
 
   @override
   Widget build(BuildContext context) => _PageFrame(
@@ -228,6 +236,20 @@ final class _Introduction extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         FilledButton(onPressed: onContinue, child: const Text('Continue')),
+        if (onTaskPreview != null) ...<Widget>[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const Key('pre-enrollment-task-preview'),
+            onPressed: onTaskPreview,
+            icon: const Icon(Icons.bug_report_outlined),
+            label: const Text('Preview tasks'),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Debug build only · preview responses are not saved',
+            textAlign: TextAlign.center,
+          ),
+        ],
       ],
     ),
   );

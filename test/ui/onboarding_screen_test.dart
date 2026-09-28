@@ -57,6 +57,36 @@ void main() {
     );
   });
 
+  testWidgets('debug preview opens tasks before enrollment', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      DwieApp(controller: controller, enableTaskPreview: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Preview tasks'), findsOneWidget);
+    await tester.ensureVisible(find.text('Preview tasks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Preview tasks'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Task preview'), findsOneWidget);
+    expect(find.text('CBI-S'), findsOneWidget);
+    expect(find.text('Flanker'), findsOneWidget);
+  });
+
+  testWidgets('release configuration hides pre-enrollment preview', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      DwieApp(controller: controller, enableTaskPreview: false),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Preview tasks'), findsNothing);
+  });
+
   testWidgets('rejects an invalid participant ID', (WidgetTester tester) async {
     await tester.pumpWidget(DwieApp(controller: controller));
     await tester.ensureVisible(find.byType(Checkbox));

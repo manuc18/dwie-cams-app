@@ -1,4 +1,5 @@
 import 'package:dwie_cams_app/app/app_controller.dart';
+import 'package:dwie_cams_app/app/theme.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
@@ -42,7 +43,10 @@ void main() {
     final before = await fixture.repository.events();
 
     await tester.pumpWidget(
-      MaterialApp(home: TaskPreviewScreen(controller: fixture.controller)),
+      MaterialApp(
+        theme: DwieTheme.light,
+        home: TaskPreviewScreen(controller: fixture.controller),
+      ),
     );
     expect(find.text('Task preview'), findsOneWidget);
     expect(find.text('Morning EMA'), findsOneWidget);
@@ -70,7 +74,10 @@ void main() {
     final fixture = await _fixture();
 
     await tester.pumpWidget(
-      MaterialApp(home: TaskPreviewScreen(controller: fixture.controller)),
+      MaterialApp(
+        theme: DwieTheme.light,
+        home: TaskPreviewScreen(controller: fixture.controller),
+      ),
     );
     await tester.tap(find.text('Flanker'));
     await tester.pumpAndSettle();

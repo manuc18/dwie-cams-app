@@ -151,6 +151,7 @@ final class _CbiSScreenState extends State<CbiSScreen> {
               ),
               const Spacer(),
               FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
                 onPressed: _pageComplete ? _continue : null,
                 child: Text(
                   _returnToReview

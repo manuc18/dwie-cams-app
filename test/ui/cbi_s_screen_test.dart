@@ -1,4 +1,5 @@
 import 'package:dwie_cams_app/app/app_controller.dart';
+import 'package:dwie_cams_app/app/theme.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/ui/participant/cbi_s_screen.dart';
 import 'package:flutter/material.dart';
@@ -143,6 +144,7 @@ Future<void> _pumpScreen(
 }) async {
   await tester.pumpWidget(
     MaterialApp(
+      theme: DwieTheme.light,
       home: CbiSScreen(controller: controller, startAttempt: startAttempt),
     ),
   );
