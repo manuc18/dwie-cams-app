@@ -35,9 +35,13 @@ void main() {
     );
     expect(
       tester.getSize(find.byKey(const Key('response-slider-track'))).height,
-      8,
+      4,
     );
     expect(find.byKey(const Key('response-slider-tick-6')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('response-slider-tick-6'))),
+      const Size(4, 4),
+    );
 
     final control = find.byKey(const Key('response-slider'));
     final rect = tester.getRect(control);
@@ -53,7 +57,11 @@ void main() {
     expect(value, 7);
     expect(
       tester.getSize(find.byKey(const Key('response-slider-thumb'))),
-      const Size(28, 28),
+      const Size(24, 24),
+    );
+    expect(
+      find.byKey(const Key('response-slider-active-track')),
+      findsOneWidget,
     );
     await gesture.up();
 
@@ -127,7 +135,7 @@ void main() {
       tester.getSize(find.byKey(const Key('vas-slider-touch-region'))).height,
       64,
     );
-    expect(tester.getSize(find.byKey(const Key('vas-slider-track'))).height, 8);
+    expect(tester.getSize(find.byKey(const Key('vas-slider-track'))).height, 4);
     final rect = tester.getRect(
       find.byKey(const Key('vas-slider-touch-region')),
     );
@@ -140,6 +148,7 @@ void main() {
     await gesture.moveTo(Offset(rect.right, rect.center.dy));
     await tester.pump();
     expect(value, 100);
+    expect(find.byKey(const Key('vas-slider-active-track')), findsOneWidget);
     await gesture.up();
 
     final semantics = tester.widget<Semantics>(

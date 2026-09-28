@@ -20,8 +20,8 @@ final class DiscreteResponseSlider extends StatefulWidget {
 
 final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
   static const _touchHeight = 64.0;
-  static const _trackHeight = 8.0;
-  static const _thumbSize = 28.0;
+  static const _trackHeight = 4.0;
+  static const _thumbSize = 24.0;
   double? _dragValue;
   bool _dragging = false;
   int? _lastReported;
@@ -111,6 +111,12 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             final visualValue = _dragging ? _dragValue : selected?.toDouble();
+            final visualFraction = visualValue == null
+                ? null
+                : ((visualValue - _minimum) / (_maximum - _minimum)).clamp(
+                    0.0,
+                    1.0,
+                  );
             const inset = _thumbSize / 2;
             final trackWidth = (width - _thumbSize).clamp(1.0, double.infinity);
             final colors = Theme.of(context).colorScheme;
@@ -156,6 +162,21 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                           ),
                         ),
                       ),
+                      if (visualFraction != null)
+                        Positioned(
+                          key: const Key('response-slider-active-track'),
+                          left: inset,
+                          width: trackWidth * visualFraction,
+                          child: Container(
+                            height: _trackHeight,
+                            decoration: BoxDecoration(
+                              color: colors.primary,
+                              borderRadius: BorderRadius.circular(
+                                _trackHeight / 2,
+                              ),
+                            ),
+                          ),
+                        ),
                       for (
                         var index = 0;
                         index < widget.scale.values.length;
@@ -171,10 +192,17 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                           child: Container(
                             key: Key('response-slider-tick-$index'),
                             width: 4,
-                            height: 12,
+                            height: 4,
                             decoration: BoxDecoration(
-                              color: colors.outline,
-                              borderRadius: BorderRadius.circular(2),
+                              color:
+                                  visualFraction != null &&
+                                      index /
+                                              (widget.scale.values.length -
+                                                  1) <=
+                                          visualFraction
+                                  ? colors.onPrimary.withValues(alpha: 0.38)
+                                  : colors.outline.withValues(alpha: 0.45),
+                              shape: BoxShape.circle,
                             ),
                           ),
                         ),
@@ -183,9 +211,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                           key: const Key('response-slider-thumb'),
                           left:
                               inset +
-                              trackWidth *
-                                  ((visualValue - _minimum) /
-                                      (_maximum - _minimum)) -
+                              trackWidth * visualFraction! -
                               _thumbSize / 2,
                           child: Container(
                             width: _thumbSize,

@@ -47,7 +47,13 @@ void main() {
     final responseArea = find.byKey(const Key('pvt-response-area'));
     expect(tester.getSize(panel), const Size(240, 140));
     expect(tester.getSize(responseArea), const Size(120, 120));
+    expect(tester.getCenter(panel).dx, closeTo(200, 0.5));
+    expect(tester.getCenter(responseArea).dx, closeTo(200, 0.5));
+    expect(tester.getCenter(panel).dx, tester.getCenter(responseArea).dx);
     expect(find.widgetWithText(FilledButton, 'PRESS'), findsOneWidget);
+    final pressLabel = tester.widget<Text>(find.text('PRESS'));
+    expect(pressLabel.maxLines, 1);
+    expect(pressLabel.softWrap, isFalse);
     expect(
       find.ancestor(of: panel, matching: find.byType(InkWell)),
       findsNothing,

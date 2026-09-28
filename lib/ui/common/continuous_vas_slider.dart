@@ -21,7 +21,7 @@ final class ContinuousVasSlider extends StatefulWidget {
 
 final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
   static const _touchHeight = 64.0;
-  static const _trackHeight = 8.0;
+  static const _trackHeight = 4.0;
   static const _markerWidth = 24.0;
   double? _dragValue;
 
@@ -120,6 +120,21 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
                           decoration: BoxDecoration(
                             color: Theme.of(context).colorScheme.primary,
                             borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    if (shownValue != null)
+                      Positioned(
+                        key: const Key('vas-slider-active-track'),
+                        left: inset,
+                        width: trackWidth * shownValue / 100,
+                        child: Container(
+                          height: _trackHeight,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primary,
+                            borderRadius: BorderRadius.circular(
+                              _trackHeight / 2,
+                            ),
                           ),
                         ),
                       ),

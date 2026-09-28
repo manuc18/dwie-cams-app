@@ -122,8 +122,13 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('pvt-stimulus-panel')), findsOneWidget);
-    expect(find.byKey(const Key('pvt-response-button')), findsOneWidget);
+    final panel = find.byKey(const Key('pvt-stimulus-panel'));
+    final button = find.byKey(const Key('pvt-response-button'));
+    expect(panel, findsOneWidget);
+    expect(button, findsOneWidget);
+    expect(tester.getCenter(panel).dx, closeTo(180, 0.5));
+    expect(tester.getCenter(button).dx, closeTo(180, 0.5));
+    expect(tester.widget<Text>(find.text('PRESS')).maxLines, 1);
   });
 
   testWidgets('Flanker controls fit a compact landscape Android viewport', (

@@ -324,62 +324,73 @@ final class _PvtScreenState extends State<PvtScreen>
     builder: (context, constraints) {
       final panelWidth = min(240.0, constraints.maxWidth * 0.70);
       final responseSize = (constraints.maxWidth * 0.30).clamp(96.0, 120.0);
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Text(_practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes'),
-            const SizedBox(height: 36),
-            Container(
-              key: const Key('pvt-stimulus-panel'),
-              width: panelWidth,
-              height: 140,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.black,
-                border: Border.all(color: const Color(0xFF8B0000), width: 4),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: _panelText == null
-                  ? null
-                  : Text(
-                      _panelText!,
-                      key: const Key('pvt-counter'),
-                      style: const TextStyle(
-                        color: Color(0xFFFFEB3B),
-                        fontFamily: 'monospace',
-                        fontSize: 48,
-                        fontWeight: FontWeight.w600,
+      return SizedBox(
+        width: constraints.maxWidth,
+        height: constraints.maxHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Text(_practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes'),
+                const SizedBox(height: 36),
+                Container(
+                  key: const Key('pvt-stimulus-panel'),
+                  width: panelWidth,
+                  height: 140,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    border: Border.all(
+                      color: const Color(0xFF8B0000),
+                      width: 4,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: _panelText == null
+                      ? null
+                      : Text(
+                          _panelText!,
+                          key: const Key('pvt-counter'),
+                          style: const TextStyle(
+                            color: Color(0xFFFFEB3B),
+                            fontFamily: 'monospace',
+                            fontSize: 48,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 32),
+                SizedBox(
+                  key: const Key('pvt-response-area'),
+                  width: responseSize,
+                  height: responseSize,
+                  child: FilledButton(
+                    key: const Key('pvt-response-button'),
+                    onPressed: _starting ? null : _tap,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF087F78),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      textStyle: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-            ),
-            const SizedBox(height: 32),
-            SizedBox(
-              key: const Key('pvt-response-area'),
-              width: responseSize,
-              height: responseSize,
-              child: FilledButton(
-                key: const Key('pvt-response-button'),
-                onPressed: _starting ? null : _tap,
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF087F78),
-                  foregroundColor: Colors.white,
-                  textStyle: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
+                    child: const Text('PRESS', maxLines: 1, softWrap: false),
                   ),
                 ),
-                child: const Text('PRESS'),
-              ),
+                const SizedBox(height: 20),
+                Text(
+                  _feedback,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
-            Text(
-              _feedback,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ],
+          ),
         ),
       );
     },
