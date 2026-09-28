@@ -11,7 +11,7 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.1+5 adds larger tap-and-drag questionnaire controls, explicit PVT-B/Flanker instruction gates, responsive PVT-B controls, Flanker fixation cues, and three-item CBI-S pages. Protocol 1.3, schema 4, schedules, timing, scoring, and export formats are unchanged.
+- Version 1.3.2+6 adds the approved thin-track questionnaire sliders and separates UI-preview tools from participant builds. It includes the 1.3.1 task usability work: explicit PVT-B/Flanker instruction gates, responsive PVT-B controls, Flanker fixation cues, and three-item CBI-S pages. Protocol 1.3, schema 4, schedules, timing, scoring, and export formats are unchanged.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
@@ -53,7 +53,8 @@ dwie_cams_app/
 │   ├── storage/              Encrypted SQLite and secure key storage
 │   ├── study/                Protocol models, schedule, and study engine
 │   ├── ui/                   Participant, setup, and researcher screens
-│   └── main.dart             Application entry point
+│   ├── main.dart             Participant application entry point
+│   └── main_preview.dart     UI-testing-only entry point
 ├── test/                     Unit, widget, integration-host, and visual tests
 ├── pubspec.yaml              Flutter dependencies and package metadata
 └── README.md                 Project setup and operating guide
@@ -127,6 +128,20 @@ While `flutter run` is active:
 - Press `d` to detach while leaving the app open.
 - Press `q` to stop the app.
 
+### Preview scheduled tasks during UI testing
+
+The normal `lib/main.dart` entry point contains no route to the task-preview
+menu. To inspect EMA, PVT-B, Flanker, and CBI-S outside their scheduled study
+windows, explicitly run the separate UI-testing entry point:
+
+```bash
+flutter run -t lib/main_preview.dart -d <android-device-id>
+```
+
+Do not use `lib/main_preview.dart` for a participant build. The release script
+builds the default `lib/main.dart` entry point, so preview tools are absent from
+the signed participant APK.
+
 ## Run on a physical Android phone
 
 1. Open the phone's **Settings → About phone**.
@@ -177,7 +192,7 @@ Ordinal day 1 is seven days before the laboratory visit, day 8 is the laboratory
 
 EMA and CBI-S save encrypted drafts and resume at the first unanswered item. PVT and Flanker use reaction-time timing, so leaving, closing, or interrupting either task records the attempt as aborted; the participant starts that task again from the beginning. A completed task cannot be submitted twice.
 
-EMA uses a seven-point anchored scale and begins with no response selected. EMA, CBI-S, and VAS-F provide a 64-pixel touch region: participants can tap anywhere or drag smoothly, and discrete responses settle on an allowed value. PVT-B uses a separate stimulus panel and response button, a 10-second practice, a three-minute scored block, 0–3 second randomized delays, a 30-second omission timeout, and a 355 ms lapse threshold. Flanker uses 10 practice trials and 50 scored trials within a three-minute cap, with 500 ms fixation, 100 ms flanker lead, and a 2,000 ms response deadline. Its five equal 48×48 logical-pixel arrow cells use a dark navy `#102A43` stroke, with a centred fixation cross before and between trials. CBI-S presents three numbered items per page on a five-point Never-to-Always scale, with persistent Back/Continue controls and the final item alone on page nine. The primary CBI-S score uses the refined 23-item definition (items 10 and 22 excluded); an explicitly labelled exploratory 25-item score reverse-scores item 10. Scores are research outcomes, not diagnoses.
+EMA uses a seven-point anchored scale and begins with no response selected. Its resting handle is shown at the left edge only as a visual affordance; it does not store value 1 until the participant taps or drags. EMA, CBI-S, and VAS-F provide a 64-pixel touch region: participants can tap anywhere or drag smoothly, and discrete responses settle on an allowed value. PVT-B uses a separate stimulus panel and response button, a 10-second practice, a three-minute scored block, 0–3 second randomized delays, a 30-second omission timeout, and a 355 ms lapse threshold. Flanker uses 10 practice trials and 50 scored trials within a three-minute cap, with 500 ms fixation, 100 ms flanker lead, and a 2,000 ms response deadline. Its five equal 48×48 logical-pixel arrow cells use a dark navy `#102A43` stroke, with a centred fixation cross before and between trials. CBI-S presents three numbered items per page on a five-point Never-to-Always scale, with persistent Back/Continue controls and the final item alone on page nine. The primary CBI-S score uses the refined 23-item definition (items 10 and 22 excluded); an explicitly labelled exploratory 25-item score reverse-scores item 10. Scores are research outcomes, not diagnoses.
 
 PVT-B and Flanker show brief instructions before practice. No task attempt, orientation lock, or task timer begins until the participant presses **Start practice**. For PVT-B, the fixed stimulus panel is up to 240 logical pixels wide and 140 high, with a black background, 4-pixel dark-red `#8B0000` outline, and a 48-pixel yellow `#FFEB3B` counter. The physically separate teal PRESS button is a responsive 96–120-pixel square. Cognitive testing must be completed on the same validated phone model/configuration for within-study comparability.
 

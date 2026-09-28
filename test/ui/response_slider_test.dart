@@ -26,7 +26,9 @@ void main() {
       ),
     );
 
-    expect(find.byKey(const Key('response-slider-thumb')), findsNothing);
+    expect(find.text('Move the slider to choose 1–7'), findsOneWidget);
+    expect(value, isNull);
+    expect(find.byKey(const Key('response-slider-thumb')), findsOneWidget);
     expect(
       tester
           .getSize(find.byKey(const Key('unselected-response-slider')))
@@ -45,6 +47,16 @@ void main() {
 
     final control = find.byKey(const Key('response-slider'));
     final rect = tester.getRect(control);
+    final trackRect = tester.getRect(
+      find.byKey(const Key('response-slider-track')),
+    );
+    final restingThumbRect = tester.getRect(
+      find.byKey(const Key('response-slider-thumb')),
+    );
+    expect(trackRect.left - rect.left, 24);
+    expect(rect.right - trackRect.right, 24);
+    expect(restingThumbRect.center.dx - rect.left, 24);
+    expect(value, isNull);
     await tester.tapAt(Offset(rect.left + 14, rect.center.dy));
     await tester.pump();
     expect(value, 1);

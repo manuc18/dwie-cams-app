@@ -3,6 +3,7 @@ import 'package:dwie_cams_app/app/dwie_app.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/ui/participant/task_preview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,7 +62,11 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      DwieApp(controller: controller, enableTaskPreview: true),
+      DwieApp(
+        controller: controller,
+        taskPreviewBuilder: (controller) =>
+            TaskPreviewScreen(controller: controller),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -76,12 +81,10 @@ void main() {
     expect(find.text('Flanker'), findsOneWidget);
   });
 
-  testWidgets('release configuration hides pre-enrollment preview', (
+  testWidgets('production app hides pre-enrollment preview by default', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      DwieApp(controller: controller, enableTaskPreview: false),
-    );
+    await tester.pumpWidget(DwieApp(controller: controller));
     await tester.pumpAndSettle();
 
     expect(find.text('Preview tasks'), findsNothing);

@@ -8,9 +8,14 @@ import 'dwie_app.dart';
 import 'theme.dart';
 
 final class AppBootstrap extends StatefulWidget {
-  const AppBootstrap({required this.loader, super.key});
+  const AppBootstrap({
+    required this.loader,
+    this.taskPreviewBuilder,
+    super.key,
+  });
 
   final AppRuntimeLoader loader;
+  final TaskPreviewBuilder? taskPreviewBuilder;
 
   @override
   State<AppBootstrap> createState() => _AppBootstrapState();
@@ -69,6 +74,7 @@ final class _AppBootstrapState extends State<AppBootstrap> {
         researcherAuthenticator: runtime.researcherAuthenticator,
         exportPassphraseStore: runtime.exportPassphraseStore,
         exportService: runtime.exportService,
+        taskPreviewBuilder: widget.taskPreviewBuilder,
       );
     }
     return MaterialApp(

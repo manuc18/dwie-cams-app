@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -11,7 +10,6 @@ import '../researcher/researcher_gate_screen.dart';
 import 'about_data_screen.dart';
 import 'help_screen.dart';
 import 'study_status_screen.dart';
-import 'task_preview_screen.dart';
 import 'today_screen.dart';
 
 final class ParticipantHomeScreen extends StatefulWidget {
@@ -20,7 +18,7 @@ final class ParticipantHomeScreen extends StatefulWidget {
     this.researcherAuthenticator,
     this.exportPassphraseStore,
     this.exportService,
-    this.enableTaskPreview = kDebugMode,
+    this.taskPreviewBuilder,
     super.key,
   });
 
@@ -28,7 +26,7 @@ final class ParticipantHomeScreen extends StatefulWidget {
   final ResearcherAuthenticator? researcherAuthenticator;
   final ExportPassphraseStore? exportPassphraseStore;
   final StudyExporter? exportService;
-  final bool enableTaskPreview;
+  final WidgetBuilder? taskPreviewBuilder;
 
   @override
   State<ParticipantHomeScreen> createState() => _ParticipantHomeScreenState();
@@ -68,14 +66,11 @@ final class _ParticipantHomeScreenState extends State<ParticipantHomeScreen>
       const AboutDataScreen(),
       HelpScreen(
         controller: widget.controller,
-        onTaskPreview: widget.enableTaskPreview
-            ? () => Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      TaskPreviewScreen(controller: widget.controller),
-                ),
-              )
-            : null,
+        onTaskPreview: widget.taskPreviewBuilder == null
+            ? null
+            : () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(builder: widget.taskPreviewBuilder!),
+              ),
         onResearcherAccess:
             widget.researcherAuthenticator == null ||
                 widget.exportService == null ||

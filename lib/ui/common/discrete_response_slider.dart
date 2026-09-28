@@ -22,6 +22,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
   static const _touchHeight = 64.0;
   static const _trackHeight = 4.0;
   static const _thumbSize = 24.0;
+  static const _trackInset = 24.0;
   double? _dragValue;
   bool _dragging = false;
   int? _lastReported;
@@ -30,9 +31,8 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
   double get _maximum => widget.scale.values.last.toDouble();
 
   double _valueAt(double x, double width) {
-    const inset = _thumbSize / 2;
-    final usableWidth = (width - _thumbSize).clamp(1.0, double.infinity);
-    final fraction = ((x - inset) / usableWidth).clamp(0.0, 1.0);
+    final usableWidth = (width - 2 * _trackInset).clamp(1.0, double.infinity);
+    final fraction = ((x - _trackInset) / usableWidth).clamp(0.0, 1.0);
     return _minimum + fraction * (_maximum - _minimum);
   }
 
@@ -102,7 +102,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
       children: <Widget>[
         Text(
           selected == null
-              ? 'Choose a response'
+              ? 'Move the slider to choose ${widget.scale.values.first}–${widget.scale.values.last}'
               : '$selected · ${widget.scale.labelFor(selected)}',
           key: const Key('selected-response'),
           textAlign: TextAlign.center,
@@ -110,15 +110,18 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
         LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final visualValue = _dragging ? _dragValue : selected?.toDouble();
-            final visualFraction = visualValue == null
-                ? null
-                : ((visualValue - _minimum) / (_maximum - _minimum)).clamp(
-                    0.0,
-                    1.0,
-                  );
-            const inset = _thumbSize / 2;
-            final trackWidth = (width - _thumbSize).clamp(1.0, double.infinity);
+            final visualValue = _dragging
+                ? _dragValue!
+                : selected?.toDouble() ?? _minimum;
+            final visualFraction =
+                ((visualValue - _minimum) / (_maximum - _minimum)).clamp(
+                  0.0,
+                  1.0,
+                );
+            final trackWidth = (width - 2 * _trackInset).clamp(
+              1.0,
+              double.infinity,
+            );
             final colors = Theme.of(context).colorScheme;
             return GestureDetector(
               key: const Key('response-slider'),
@@ -149,8 +152,8 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                     alignment: Alignment.centerLeft,
                     children: <Widget>[
                       Positioned(
-                        left: inset,
-                        right: inset,
+                        left: _trackInset,
+                        right: _trackInset,
                         child: Container(
                           key: const Key('response-slider-track'),
                           height: _trackHeight,
@@ -162,10 +165,10 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                           ),
                         ),
                       ),
-                      if (visualFraction != null)
+                      if (_dragging || selected != null)
                         Positioned(
                           key: const Key('response-slider-active-track'),
-                          left: inset,
+                          left: _trackInset,
                           width: trackWidth * visualFraction,
                           child: Container(
                             height: _trackHeight,
@@ -184,7 +187,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                       )
                         Positioned(
                           left:
-                              inset +
+                              _trackInset +
                               trackWidth *
                                   index /
                                   (widget.scale.values.length - 1) -
@@ -195,7 +198,7 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                             height: 4,
                             decoration: BoxDecoration(
                               color:
-                                  visualFraction != null &&
+                                  (_dragging || selected != null) &&
                                       index /
                                               (widget.scale.values.length -
                                                   1) <=
@@ -206,29 +209,28 @@ final class _DiscreteResponseSliderState extends State<DiscreteResponseSlider> {
                             ),
                           ),
                         ),
-                      if (visualValue != null)
-                        Positioned(
-                          key: const Key('response-slider-thumb'),
-                          left:
-                              inset +
-                              trackWidth * visualFraction! -
-                              _thumbSize / 2,
-                          child: Container(
-                            width: _thumbSize,
-                            height: _thumbSize,
-                            decoration: BoxDecoration(
-                              color: colors.primary,
-                              shape: BoxShape.circle,
-                              boxShadow: const <BoxShadow>[
-                                BoxShadow(
-                                  blurRadius: 3,
-                                  offset: Offset(0, 1),
-                                  color: Color(0x33000000),
-                                ),
-                              ],
-                            ),
+                      Positioned(
+                        key: const Key('response-slider-thumb'),
+                        left:
+                            _trackInset +
+                            trackWidth * visualFraction -
+                            _thumbSize / 2,
+                        child: Container(
+                          width: _thumbSize,
+                          height: _thumbSize,
+                          decoration: BoxDecoration(
+                            color: colors.primary,
+                            shape: BoxShape.circle,
+                            boxShadow: const <BoxShadow>[
+                              BoxShadow(
+                                blurRadius: 3,
+                                offset: Offset(0, 1),
+                                color: Color(0x33000000),
+                              ),
+                            ],
                           ),
                         ),
+                      ),
                     ],
                   ),
                 ),

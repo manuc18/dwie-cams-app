@@ -17,7 +17,7 @@ void main() {
       expect(find.text('Questions 1–3 of 25'), findsOneWidget);
       expect(find.text('Questions 4–6 of 25'), findsNothing);
       expect(find.byKey(const Key('response-slider')), findsNWidgets(3));
-      expect(find.text('Choose a response'), findsNWidgets(3));
+      expect(find.text('Move the slider to choose 1–5'), findsNWidgets(3));
       expect(
         find.byKey(const Key('unselected-response-slider')),
         findsNWidgets(3),
@@ -56,7 +56,7 @@ void main() {
     await _pumpScreen(tester, controller, startAttempt: false);
 
     expect(find.text('Questions 4–6 of 25'), findsOneWidget);
-    expect(find.text('Choose a response'), findsWidgets);
+    expect(find.text('Move the slider to choose 1–5'), findsWidgets);
     await tester.scrollUntilVisible(
       find.byKey(const Key('cbi-response-6')),
       120,
@@ -74,7 +74,7 @@ void main() {
 
     expect(find.text('Question 25 of 25'), findsOneWidget);
     expect(find.byKey(const Key('response-slider')), findsOneWidget);
-    expect(find.text('Choose a response'), findsOneWidget);
+    expect(find.text('Move the slider to choose 1–5'), findsOneWidget);
   });
 
   testWidgets('reviews every answer and returns to the selected item page', (

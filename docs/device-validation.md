@@ -1,8 +1,8 @@
 # DWIE Phase 1 device validation
 
-Validation target: 27 September 2026
+Validation target: 28 September 2026
 
-Application release: DWIE Study `1.3.1+5`, protocol `1.3`, schema `4`
+Application release: DWIE Study `1.3.2+6`, protocol `1.3`, schema `4`
 
 Sample data only: `DWIE-P001` / emulator fixtures
 
@@ -12,23 +12,24 @@ Sample data only: `DWIE-P001` / emulator fixtures
 |---|---|---|
 | Dart formatting | Pass | `dart format --output=none --set-exit-if-changed` |
 | Static analysis | Pass | `flutter analyze` reports no issues |
-| Host behavior suite | Pass | 127 tests; includes real slider gestures and accessibility actions, compact layouts, PVT-B/Flanker instruction gates, fixation intervals, nine-page CBI-S navigation, the 15-day matrix, lab flow, encrypted schema-4 export, sensing derivation, migration, startup, and recovery |
+| Host behavior suite | Pass | 135 tests; includes real slider gestures and accessibility actions, compact layouts, PVT-B/Flanker instruction gates, fixation intervals, nine-page CBI-S navigation, the 15-day matrix, lab flow, encrypted schema-4 export, sensing derivation, migration, startup, and recovery |
 | Complete participant protocol scenario | Pass (host) | Enrollment with degraded permissions, interrupted-task recovery, regular/CBI-S/Flanker batteries, laboratory flow, and authenticated export all passed |
 | Android-directed participant protocol scenario | Not run | `flutter test integration_test/participant_protocol_test.dart` requires a connected Android device; none was available on 27 September 2026 |
 | Compact UI layout | Pass | 360×640 at 1.3× text scaling covers PVT-B instructions/task controls, three-question CBI-S scrolling/fixed navigation, and lab questionnaires without framework/overflow exceptions |
 | Android debug build | Pass | `build/app/outputs/flutter-apk/app-debug.apk` built successfully |
 | Android recovery integration | Prior emulator evidence | Enrollment, EMA state, and collection intent recovered after restart on the `small_phone` ARM64 emulator; rerun is pending for this release |
 | Controller sensing lifecycle integration | Prior emulator evidence | Active collection resumed idempotently and stopped during disposal on the emulator; rerun is pending for this release |
-| Signed universal release build | Pass | Package `org.dwie.research.dwie_cams_app`, version code `5`, version name `1.3.1`; 60,087,935-byte universal APK |
+| Participant/preview separation | Pass | `lib/main.dart` has no preview-screen dependency; preview-specific strings are absent from the release AOT library while the approved slider prompt is present |
+| Signed universal release build | Pass | Package `org.dwie.research.dwie_cams_app`, version code `6`, version name `1.3.2`; 60,104,319-byte universal APK |
 | APK signature | Pass | One 3072-bit RSA signer; APK Signature Scheme v2; certificate SHA-256 `49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee` |
-| APK SHA-256 | Pass | `e0242dd7df572ddebe29d3d5b528dbe57727c38d55fec0d8d2ce8953bf53df43` |
-| Signed upgrade install | Pending physical validation | Install 1.3.1+5 over the prior production-signed 1.3.0+4 build and verify all encrypted records remain |
+| APK SHA-256 | Pass | `3e5f8607383f2bcfad017b2a48f1c340783560354ea559dbea432c654d61b635` |
+| Signed upgrade install | Pending physical validation | Install 1.3.2+6 over the prior production-signed build and verify all encrypted records remain |
 | Cold and icon launch | Prior emulator evidence | Android 16/API 36 `sdk gphone64 arm64`; rerun is pending for this release |
 | Physical Android CAMS lifecycle | Not run | A real study phone was not attached; OEM background behavior and actual sensor output remain device-validation tasks |
 
 The generated visual fixture is stored at `test/visual/goldens/participant_today_360x640.png`. Flutter’s test font renders glyph blocks in the golden; the test is used for layout geometry and overflow detection, not typography approval.
 
-A prior emulator screenshot is stored at `docs/dwie-live-onboarding.png`; it is a visual reference, not device evidence for 1.3.1+5.
+A prior emulator screenshot is stored at `docs/dwie-live-onboarding.png`; it is a visual reference, not device evidence for 1.3.2+6.
 
 ## Physical study-device matrix
 

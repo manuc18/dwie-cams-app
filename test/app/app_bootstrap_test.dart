@@ -10,6 +10,7 @@ import 'package:dwie_cams_app/storage/researcher_authenticator.dart';
 import 'package:dwie_cams_app/storage/secure_key_store.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/ui/participant/task_preview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,6 +33,21 @@ void main() {
       expect(find.text('Your 15-day DWIE study'), findsOneWidget);
     },
   );
+
+  testWidgets('preview entry point can inject UI test tools', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      AppBootstrap(
+        loader: _runtime,
+        taskPreviewBuilder: (controller) =>
+            TaskPreviewScreen(controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Preview tasks'), findsOneWidget);
+  });
 
   testWidgets('offers one fresh retry after initialization fails', (
     WidgetTester tester,
