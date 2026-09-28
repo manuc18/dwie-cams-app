@@ -1,0 +1,100 @@
+import 'package:dwie_cams_app/app/app_controller.dart';
+import 'package:dwie_cams_app/sensing/sensing_service.dart';
+import 'package:dwie_cams_app/storage/study_repository.dart';
+import 'package:dwie_cams_app/study/study_models.dart';
+import 'package:dwie_cams_app/ui/participant/help_screen.dart';
+import 'package:dwie_cams_app/ui/participant/task_preview_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/test_fixtures.dart';
+
+void main() {
+  testWidgets('Help hides UI test tools unless a debug callback is supplied', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: HelpScreen(controller: fixture.controller)),
+      ),
+    );
+    expect(find.text('UI test tools'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HelpScreen(
+            controller: fixture.controller,
+            onTaskPreview: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('UI test tools'), findsOneWidget);
+  });
+
+  testWidgets('preview menu opens CBI-S without writing study data', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+    final before = await fixture.repository.events();
+
+    await tester.pumpWidget(
+      MaterialApp(home: TaskPreviewScreen(controller: fixture.controller)),
+    );
+    expect(find.text('Task preview'), findsOneWidget);
+    expect(find.text('Morning EMA'), findsOneWidget);
+    expect(find.text('Evening EMA'), findsOneWidget);
+    expect(find.text('PVT-B'), findsOneWidget);
+    expect(find.text('Flanker'), findsOneWidget);
+    expect(find.text('CBI-S'), findsOneWidget);
+
+    await tester.tap(find.text('CBI-S'));
+    await tester.pumpAndSettle();
+    expect(find.text('Questions 1–3 of 25'), findsOneWidget);
+
+    final slider = find.byKey(const Key('response-slider')).first;
+    final rect = tester.getRect(slider);
+    await tester.tapAt(Offset(rect.center.dx, rect.center.dy));
+    await tester.pump();
+
+    expect(await fixture.repository.events(), hasLength(before.length));
+    expect(fixture.controller.latestCbiSDraft(), isEmpty);
+  });
+
+  testWidgets('Flanker preview starts practice without creating an attempt', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+
+    await tester.pumpWidget(
+      MaterialApp(home: TaskPreviewScreen(controller: fixture.controller)),
+    );
+    await tester.tap(find.text('Flanker'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('flanker-start-practice')));
+    await tester.pump();
+
+    expect(find.textContaining('Practice'), findsOneWidget);
+    expect(
+      await fixture.repository.events(type: EventType.taskStarted),
+      isEmpty,
+    );
+  });
+}
+
+Future<({AppController controller, MemoryStudyRepository repository})>
+_fixture() async {
+  final repository = await seededRepository(setupComplete: true);
+  final controller = AppController(
+    repository: repository,
+    sensingService: FakeSensingService(),
+    now: clockAt('2026-12-03T12:00:00+05:30'),
+    newId: sequentialIds(),
+    appVersion: '1.3.1',
+  );
+  await controller.initializeCore();
+  return (controller: controller, repository: repository);
+}

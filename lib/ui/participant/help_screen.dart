@@ -6,11 +6,13 @@ final class HelpScreen extends StatelessWidget {
   const HelpScreen({
     required this.controller,
     this.onResearcherAccess,
+    this.onTaskPreview,
     super.key,
   });
 
   final AppController controller;
   final VoidCallback? onResearcherAccess;
+  final VoidCallback? onTaskPreview;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -50,6 +52,20 @@ final class HelpScreen extends StatelessWidget {
       const Text(
         'For study questions, contact the DWIE research team using the information supplied during consent.',
       ),
+      if (onTaskPreview != null) ...<Widget>[
+        const SizedBox(height: 24),
+        const Divider(),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('UI test tools'),
+          subtitle: const Text(
+            'Preview study tasks without changing participant data.',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: onTaskPreview,
+        ),
+      ],
       if (onResearcherAccess != null) ...<Widget>[
         const SizedBox(height: 32),
         const Divider(),

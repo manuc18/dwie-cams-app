@@ -15,6 +15,7 @@ final class PvtScreen extends StatefulWidget {
     required this.period,
     this.protocol = PvtProtocol.standard,
     this.lockOrientation = true,
+    this.previewMode = false,
     this.monotonicNowMs,
     super.key,
   });
@@ -22,6 +23,7 @@ final class PvtScreen extends StatefulWidget {
   final EmaPeriod period;
   final PvtProtocol protocol;
   final bool lockOrientation;
+  final bool previewMode;
   final int Function()? monotonicNowMs;
   @override
   State<PvtScreen> createState() => _PvtScreenState();
@@ -75,10 +77,9 @@ final class _PvtScreenState extends State<PvtScreen>
       await _restoreOrientation();
       return;
     }
-    final attemptId = await widget.controller.startAssessment(
-      TaskKind.pvt,
-      widget.period,
-    );
+    final attemptId = widget.previewMode
+        ? 'preview'
+        : await widget.controller.startAssessment(TaskKind.pvt, widget.period);
     _attemptId = attemptId;
     if (_disposed || _pendingAbortReason != null) {
       await _abort(_pendingAbortReason ?? 'screen_closed');
@@ -218,23 +219,26 @@ final class _PvtScreenState extends State<PvtScreen>
     _phaseTimer?.cancel();
     _counterTimer?.cancel();
     final result = PvtSessionResult(_trials);
-    await widget.controller.completeAssessment(
-      TaskKind.pvt,
-      widget.period,
-      attemptId: _attemptId!,
-      payload: <String, Object?>{
-        'instrument_version': 'pvt-b-v1',
-        'summary_version': 'pvt-summary-v1',
-        'minimum_valid_response_ms': widget.protocol.minimumValidResponseMs,
-        'lapse_threshold_ms': widget.protocol.lapseThresholdMs,
-        'response_timeout_ms': widget.protocol.responseTimeout.inMilliseconds,
-        'response_feedback_ms': widget.protocol.responseFeedback.inMilliseconds,
-        'blank_delay_min_ms': widget.protocol.minimumDelay.inMilliseconds,
-        'blank_delay_max_ms': widget.protocol.maximumDelay.inMilliseconds,
-        'trials': result.trials.map((t) => t.toJson()).toList(),
-        'summary': result.summary.toJson(),
-      },
-    );
+    if (!widget.previewMode) {
+      await widget.controller.completeAssessment(
+        TaskKind.pvt,
+        widget.period,
+        attemptId: _attemptId!,
+        payload: <String, Object?>{
+          'instrument_version': 'pvt-b-v1',
+          'summary_version': 'pvt-summary-v1',
+          'minimum_valid_response_ms': widget.protocol.minimumValidResponseMs,
+          'lapse_threshold_ms': widget.protocol.lapseThresholdMs,
+          'response_timeout_ms': widget.protocol.responseTimeout.inMilliseconds,
+          'response_feedback_ms':
+              widget.protocol.responseFeedback.inMilliseconds,
+          'blank_delay_min_ms': widget.protocol.minimumDelay.inMilliseconds,
+          'blank_delay_max_ms': widget.protocol.maximumDelay.inMilliseconds,
+          'trials': result.trials.map((t) => t.toJson()).toList(),
+          'summary': result.summary.toJson(),
+        },
+      );
+    }
     await _restoreOrientation();
     if (mounted) Navigator.of(context).pop();
   }
@@ -250,12 +254,14 @@ final class _PvtScreenState extends State<PvtScreen>
       return;
     }
     _finished = true;
-    await widget.controller.abortAssessment(
-      TaskKind.pvt,
-      widget.period,
-      attemptId: _attemptId!,
-      reason: _pendingAbortReason!,
-    );
+    if (!widget.previewMode) {
+      await widget.controller.abortAssessment(
+        TaskKind.pvt,
+        widget.period,
+        attemptId: _attemptId!,
+        reason: _pendingAbortReason!,
+      );
+    }
     await _restoreOrientation();
   }
 

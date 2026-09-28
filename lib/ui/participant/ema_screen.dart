@@ -13,12 +13,14 @@ final class EmaScreen extends StatefulWidget {
     required this.controller,
     required this.period,
     this.startAttempt = true,
+    this.previewMode = false,
     super.key,
   });
 
   final AppController controller;
   final EmaPeriod period;
   final bool startAttempt;
+  final bool previewMode;
 
   @override
   State<EmaScreen> createState() => _EmaScreenState();
@@ -35,12 +37,14 @@ final class _EmaScreenState extends State<EmaScreen> {
   @override
   void initState() {
     super.initState();
-    _answers.addAll(widget.controller.latestEmaDraft(widget.period));
+    if (!widget.previewMode) {
+      _answers.addAll(widget.controller.latestEmaDraft(widget.period));
+    }
     final unanswered = _instrument.questions.indexWhere(
       (question) => !_answers.containsKey(question.id),
     );
     _step = unanswered < 0 ? _instrument.questions.length : unanswered;
-    if (widget.startAttempt) unawaited(_startAttempt());
+    if (widget.startAttempt && !widget.previewMode) unawaited(_startAttempt());
   }
 
   Future<void> _startAttempt() async {
@@ -83,13 +87,15 @@ final class _EmaScreenState extends State<EmaScreen> {
           value: _answers[question.id],
           onChanged: (value) {
             setState(() => _answers[question.id] = value);
-            unawaited(
-              widget.controller.saveEmaDraft(
-                widget.period,
-                _answers,
-                attemptId: _attemptId,
-              ),
-            );
+            if (!widget.previewMode) {
+              unawaited(
+                widget.controller.saveEmaDraft(
+                  widget.period,
+                  _answers,
+                  attemptId: _attemptId,
+                ),
+              );
+            }
           },
         ),
         const SizedBox(height: 40),
@@ -133,13 +139,17 @@ final class _EmaScreenState extends State<EmaScreen> {
           ),
         const SizedBox(height: 24),
         FilledButton(
-          onPressed: widget.controller.isBusy || _attemptId == null
+          onPressed:
+              widget.controller.isBusy ||
+                  (!widget.previewMode && _attemptId == null)
               ? null
               : () async {
-                  await widget.controller.submitEma(
-                    EmaResponse(period: widget.period, scores: _answers),
-                    attemptId: _attemptId,
-                  );
+                  if (!widget.previewMode) {
+                    await widget.controller.submitEma(
+                      EmaResponse(period: widget.period, scores: _answers),
+                      attemptId: _attemptId,
+                    );
+                  }
                   _finished = true;
                   if (context.mounted) {
                     Navigator.of(context).pop();

@@ -14,6 +14,7 @@ final class FlankerScreen extends StatefulWidget {
     required this.seed,
     this.protocol = FlankerProtocol.standard,
     this.lockOrientation = true,
+    this.previewMode = false,
     this.monotonicNowMs,
     super.key,
   });
@@ -22,6 +23,7 @@ final class FlankerScreen extends StatefulWidget {
   final int seed;
   final FlankerProtocol protocol;
   final bool lockOrientation;
+  final bool previewMode;
   final int Function()? monotonicNowMs;
 
   @override
@@ -91,10 +93,12 @@ final class _FlankerScreenState extends State<FlankerScreen>
       await _restore();
       return;
     }
-    _attempt = await widget.controller.startAssessment(
-      TaskKind.flanker,
-      EmaPeriod.evening,
-    );
+    _attempt = widget.previewMode
+        ? 'preview'
+        : await widget.controller.startAssessment(
+            TaskKind.flanker,
+            EmaPeriod.evening,
+          );
     if (_disposed || _pendingAbortReason != null) {
       await _abort(_pendingAbortReason ?? 'screen_closed');
       return;
@@ -208,22 +212,25 @@ final class _FlankerScreenState extends State<FlankerScreen>
       milliseconds: _sessionElapsedMs - (_scoredStartMonotonicMs ?? 0),
     );
     final summary = FlankerSummary.fromTrials(_trials, scoredElapsed: elapsed);
-    await widget.controller.completeAssessment(
-      TaskKind.flanker,
-      EmaPeriod.evening,
-      attemptId: _attempt!,
-      payload: <String, Object?>{
-        'instrument_version': 'dwie-arrow-matching-v2',
-        'generator_version': 'flanker-sequence-v2',
-        'summary_version': 'flanker-summary-v2',
-        'seed': widget.seed,
-        'flanker_lead_ms': widget.protocol.flankerLeadDuration.inMilliseconds,
-        'response_deadline_ms': widget.protocol.responseDeadline.inMilliseconds,
-        'scored_trial_count': widget.protocol.scoredTrialCount,
-        'trials': _trials.map((trial) => trial.toJson()).toList(),
-        'summary': summary.toJson(),
-      },
-    );
+    if (!widget.previewMode) {
+      await widget.controller.completeAssessment(
+        TaskKind.flanker,
+        EmaPeriod.evening,
+        attemptId: _attempt!,
+        payload: <String, Object?>{
+          'instrument_version': 'dwie-arrow-matching-v2',
+          'generator_version': 'flanker-sequence-v2',
+          'summary_version': 'flanker-summary-v2',
+          'seed': widget.seed,
+          'flanker_lead_ms': widget.protocol.flankerLeadDuration.inMilliseconds,
+          'response_deadline_ms':
+              widget.protocol.responseDeadline.inMilliseconds,
+          'scored_trial_count': widget.protocol.scoredTrialCount,
+          'trials': _trials.map((trial) => trial.toJson()).toList(),
+          'summary': summary.toJson(),
+        },
+      );
+    }
     await _restore();
     if (mounted) Navigator.of(context).pop();
   }
@@ -237,12 +244,14 @@ final class _FlankerScreenState extends State<FlankerScreen>
       return;
     }
     _finished = true;
-    await widget.controller.abortAssessment(
-      TaskKind.flanker,
-      EmaPeriod.evening,
-      attemptId: _attempt!,
-      reason: _pendingAbortReason!,
-    );
+    if (!widget.previewMode) {
+      await widget.controller.abortAssessment(
+        TaskKind.flanker,
+        EmaPeriod.evening,
+        attemptId: _attempt!,
+        reason: _pendingAbortReason!,
+      );
+    }
     await _restore();
   }
 

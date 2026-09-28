@@ -10,10 +10,12 @@ final class CbiSScreen extends StatefulWidget {
   const CbiSScreen({
     required this.controller,
     this.startAttempt = true,
+    this.previewMode = false,
     super.key,
   });
   final AppController controller;
   final bool startAttempt;
+  final bool previewMode;
   @override
   State<CbiSScreen> createState() => _CbiSScreenState();
 }
@@ -61,12 +63,14 @@ final class _CbiSScreenState extends State<CbiSScreen> {
   @override
   void initState() {
     super.initState();
-    _answers.addAll(widget.controller.latestCbiSDraft());
+    if (!widget.previewMode) {
+      _answers.addAll(widget.controller.latestCbiSDraft());
+    }
     final missing = CbiSInstrument.questions.indexWhere(
       (q) => !_answers.containsKey(q.number),
     );
     _page = missing < 0 ? _pageCount : missing ~/ _itemsPerPage;
-    if (widget.startAttempt) unawaited(_startAttempt());
+    if (widget.startAttempt && !widget.previewMode) unawaited(_startAttempt());
   }
 
   Future<void> _startAttempt() async {
@@ -165,7 +169,11 @@ final class _CbiSScreenState extends State<CbiSScreen> {
 
   void _answer(CbiSQuestion question, int value) {
     setState(() => _answers[question.number] = value);
-    unawaited(widget.controller.saveCbiSDraft(_answers, attemptId: _attemptId));
+    if (!widget.previewMode) {
+      unawaited(
+        widget.controller.saveCbiSDraft(_answers, attemptId: _attemptId),
+      );
+    }
   }
 
   Widget _review() {
@@ -203,7 +211,9 @@ final class _CbiSScreenState extends State<CbiSScreen> {
           const SizedBox(height: 20),
           FilledButton(
             onPressed:
-                complete && _attemptId != null && !widget.controller.isBusy
+                complete &&
+                    (widget.previewMode || _attemptId != null) &&
+                    !widget.controller.isBusy
                 ? _submit
                 : null,
             child: const Text('Submit CBI-S'),
@@ -221,10 +231,12 @@ final class _CbiSScreenState extends State<CbiSScreen> {
   }
 
   Future<void> _submit() async {
-    await widget.controller.submitCbiS(
-      CbiSResponse(_answers),
-      attemptId: _attemptId,
-    );
+    if (!widget.previewMode) {
+      await widget.controller.submitCbiS(
+        CbiSResponse(_answers),
+        attemptId: _attemptId,
+      );
+    }
     _finished = true;
     if (mounted) Navigator.of(context).pop();
   }
