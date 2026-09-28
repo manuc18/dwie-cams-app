@@ -97,6 +97,81 @@ void main() {
     expect((calls.last.arguments! as List<Object?>).length, 4);
   });
 
+  testWidgets('transient inactive during rotation does not freeze the trial', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration(milliseconds: 100),
+            flankerLeadDuration: Duration(milliseconds: 100),
+            responseDeadline: Duration(milliseconds: 2000),
+            interTrialIntervals: <Duration>[Duration(milliseconds: 500)],
+            practiceTrials: 1,
+            scoredTrialCount: 1,
+            scoredDuration: Duration(minutes: 3),
+          ),
+          lockOrientation: false,
+          previewMode: true,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('flanker-start-practice')));
+    await tester.pump();
+    expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
+  });
+
+  testWidgets('shows practice progress as responses advance', (tester) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration.zero,
+            flankerLeadDuration: Duration.zero,
+            responseDeadline: Duration(milliseconds: 2000),
+            interTrialIntervals: <Duration>[Duration.zero],
+            practiceTrials: 2,
+            scoredTrialCount: 1,
+            scoredDuration: Duration(minutes: 3),
+            practiceFeedback: Duration(milliseconds: 1),
+          ),
+          lockOrientation: false,
+          previewMode: true,
+        ),
+      ),
+    );
+
+    await _pumpUntilFlankers(tester);
+    await tester.pump();
+    expect(
+      find.text('Practice 1 of 2 · focus on the centre arrow'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('flanker-left-response')));
+    await tester.pump();
+    expect(
+      find.text('Practice 2 of 2 · focus on the centre arrow'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('starts RT at centre onset and closes at two seconds', (
     tester,
   ) async {

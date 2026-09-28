@@ -261,7 +261,11 @@ final class _FlankerScreenState extends State<FlankerScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_started && state != AppLifecycleState.resumed) {
+    final interrupted =
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+    if (_started && interrupted) {
       unawaited(_abort('app_interrupted'));
     }
   }
@@ -326,7 +330,8 @@ final class _FlankerScreenState extends State<FlankerScreen>
             children: <Widget>[
               Text(
                 _isPractice
-                    ? 'Practice · focus on the centre arrow'
+                    ? 'Practice ${_practiceIndex + 1} of ${widget.protocol.practiceTrials} · '
+                          'focus on the centre arrow'
                     : 'Arrow matching · ${_scoredIndex + 1} of ${widget.protocol.scoredTrialCount}',
                 textAlign: TextAlign.center,
               ),
