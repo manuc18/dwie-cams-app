@@ -25,7 +25,7 @@ void main() {
 }
 
 Future<AppRuntime> buildAppRuntime() async {
-  const appVersion = '1.3.2';
+  const appVersion = '1.3.3';
   final secureKeys = FlutterSecureKeyStore();
   final documents = await getApplicationDocumentsDirectory();
   final databaseFile = File(path.join(documents.path, 'dwie-study.db'));

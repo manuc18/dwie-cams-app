@@ -42,11 +42,13 @@ final class _PvtScreenState extends State<PvtScreen>
   int? _targetOnsetMonotonicMs;
   int? _sessionStartMonotonicMs;
   bool _practice = true, _target = false, _finished = false;
+  bool _practiceComplete = false;
   bool _trialInProgress = false, _scoredExpired = false;
   bool _disposed = false;
   bool _started = false, _starting = false, _orientationLocked = false;
   String? _pendingAbortReason;
   String? _panelText;
+  Map<String, Object?>? _presentation;
   String _feedback = 'Press only when the counter appears';
   @override
   void initState() {
@@ -87,17 +89,28 @@ final class _PvtScreenState extends State<PvtScreen>
     }
     _sessionStartMonotonicMs = _nowMonotonicMs;
     _schedule();
-    _phaseTimer = Timer(widget.protocol.practiceDuration, _beginScoredBlock);
+    _phaseTimer = Timer(widget.protocol.practiceDuration, _endPractice);
     if (mounted) setState(() => _starting = false);
   }
 
-  void _beginScoredBlock() {
+  void _endPractice() {
     if (!mounted || _finished) return;
     _transitionTimer?.cancel();
     _counterTimer?.cancel();
+    setState(() {
+      _practiceComplete = true;
+      _target = false;
+      _trialInProgress = false;
+      _panelText = null;
+    });
+  }
+
+  void _beginScoredBlock() {
+    if (!mounted || _finished || !_practiceComplete) return;
     _trials.clear();
     _sessionStartMonotonicMs = _nowMonotonicMs;
     setState(() {
+      _practiceComplete = false;
       _practice = false;
       _target = false;
       _trialInProgress = false;
@@ -118,7 +131,7 @@ final class _PvtScreenState extends State<PvtScreen>
   void _schedule() {
     _transitionTimer?.cancel();
     _counterTimer?.cancel();
-    if (_finished) return;
+    if (_finished || _practiceComplete) return;
     if (!_practice && _scoredExpired) {
       unawaited(_complete());
       return;
@@ -169,7 +182,7 @@ final class _PvtScreenState extends State<PvtScreen>
   }
 
   void _tap() {
-    if (_finished) return;
+    if (_finished || _practiceComplete) return;
     if (!_target) {
       _record(_trial(PvtClassification.falseStart));
       return;
@@ -234,6 +247,7 @@ final class _PvtScreenState extends State<PvtScreen>
               widget.protocol.responseFeedback.inMilliseconds,
           'blank_delay_min_ms': widget.protocol.minimumDelay.inMilliseconds,
           'blank_delay_max_ms': widget.protocol.maximumDelay.inMilliseconds,
+          'presentation': _presentation,
           'trials': result.trials.map((t) => t.toJson()).toList(),
           'summary': result.summary.toJson(),
         },
@@ -288,7 +302,40 @@ final class _PvtScreenState extends State<PvtScreen>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: !_started ? _instructions(context) : _task(context)),
+    body: SafeArea(
+      child: !_started
+          ? _instructions(context)
+          : _practiceComplete
+          ? _readyForScoredTask(context)
+          : _task(context),
+    ),
+  );
+
+  Widget _readyForScoredTask(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Practice complete',
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 12),
+            const Text('The 3-minute task will start when you are ready.'),
+            const SizedBox(height: 24),
+            FilledButton(
+              key: const Key('pvt-start-task'),
+              onPressed: _beginScoredBlock,
+              child: const Text('Start task'),
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 
   Widget _instructions(BuildContext context) => Center(
@@ -330,71 +377,95 @@ final class _PvtScreenState extends State<PvtScreen>
     builder: (context, constraints) {
       final panelWidth = min(240.0, constraints.maxWidth * 0.70);
       final responseSize = (constraints.maxWidth * 0.30).clamp(96.0, 120.0);
+      // Capture the actual post-orientation layout, not the pre-lock viewport.
+      _presentation = <String, Object?>{
+        'version': 'dwie-pvtb-mobile-v2',
+        'viewport_width_dp': MediaQuery.sizeOf(context).width,
+        'viewport_height_dp': MediaQuery.sizeOf(context).height,
+        'device_pixel_ratio': MediaQuery.devicePixelRatioOf(context),
+        'task_width_dp': constraints.maxWidth,
+        'task_height_dp': constraints.maxHeight,
+        'stimulus_panel_width_dp': panelWidth,
+        'stimulus_panel_height_dp': 140,
+        'stimulus_border_width_dp': 4,
+        'stimulus_border_color': '#8B0000',
+        'stimulus_background_color': '#000000',
+        'counter_color': '#FFEB3B',
+        'counter_font_size_dp': 48,
+        'response_target_size_dp': responseSize,
+        'panel_to_response_gap_dp': 32,
+        'group_vertical_offset_dp': -24,
+      };
       return SizedBox(
         width: constraints.maxWidth,
         height: constraints.maxHeight,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                Text(_practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes'),
-                const SizedBox(height: 36),
-                Container(
-                  key: const Key('pvt-stimulus-panel'),
-                  width: panelWidth,
-                  height: 140,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    border: Border.all(
-                      color: const Color(0xFF8B0000),
-                      width: 4,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
+            child: Transform.translate(
+              offset: const Offset(0, -24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Text(
+                    _practice ? 'Practice · 10 seconds' : 'PVT-B · 3 minutes',
                   ),
-                  child: _panelText == null
-                      ? null
-                      : Text(
-                          _panelText!,
-                          key: const Key('pvt-counter'),
-                          style: const TextStyle(
-                            color: Color(0xFFFFEB3B),
-                            fontFamily: 'monospace',
-                            fontSize: 48,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 32),
-                SizedBox(
-                  key: const Key('pvt-response-area'),
-                  width: responseSize,
-                  height: responseSize,
-                  child: FilledButton(
-                    key: const Key('pvt-response-button'),
-                    onPressed: _starting ? null : _tap,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF087F78),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      textStyle: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
+                  const SizedBox(height: 36),
+                  Container(
+                    key: const Key('pvt-stimulus-panel'),
+                    width: panelWidth,
+                    height: 140,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      border: Border.all(
+                        color: const Color(0xFF8B0000),
+                        width: 4,
                       ),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Text('PRESS', maxLines: 1, softWrap: false),
+                    child: _panelText == null
+                        ? null
+                        : Text(
+                            _panelText!,
+                            key: const Key('pvt-counter'),
+                            style: const TextStyle(
+                              color: Color(0xFFFFEB3B),
+                              fontFamily: 'monospace',
+                              fontSize: 48,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  _feedback,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
+                  const SizedBox(height: 32),
+                  SizedBox(
+                    key: const Key('pvt-response-area'),
+                    width: responseSize,
+                    height: responseSize,
+                    child: FilledButton(
+                      key: const Key('pvt-response-button'),
+                      onPressed: _starting ? null : _tap,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF087F78),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        textStyle: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      child: const Text('PRESS', maxLines: 1, softWrap: false),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    _feedback,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

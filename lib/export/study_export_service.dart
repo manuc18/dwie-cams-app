@@ -858,7 +858,7 @@ final class StudyExportService implements StudyExporter {
   static String _pvtSessionsCsv(List<StudyEvent> events) => _summaryCsv(
     events,
     type: EventType.pvtCompleted,
-    extraColumns: const <String>['lapse_threshold_ms'],
+    extraColumns: const <String>['lapse_threshold_ms', 'presentation'],
     summaryColumns: const <String>[
       'trial_count',
       'valid_response_count',
@@ -927,7 +927,12 @@ final class StudyExportService implements StudyExporter {
       rows.add(
         <Object?>[
           ..._assessmentBase(event),
-          ...extraColumns.map((column) => event.payload[column]),
+          ...extraColumns.map((column) {
+            final value = event.payload[column];
+            return value is Map<Object?, Object?> || value is List<Object?>
+                ? _canonicalJson(value)
+                : value;
+          }),
           ...summaryColumns.map((column) {
             final value = summary[column];
             return value is Map<Object?, Object?> || value is List<Object?>

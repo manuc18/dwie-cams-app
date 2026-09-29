@@ -17,7 +17,8 @@ fi
 "$dart_bin" format --output=none --set-exit-if-changed lib test integration_test tool
 "$flutter_bin" analyze
 "$flutter_bin" test
-"$flutter_bin" build apk --release
+"$dart_bin" tool/prepare_android_release.dart
+"$flutter_bin" build apk --release --no-pub
 
 apk_path="$repository_root/build/app/outputs/flutter-apk/app-release.apk"
 if [[ ! -f "$apk_path" ]]; then

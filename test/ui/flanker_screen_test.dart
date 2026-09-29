@@ -11,6 +11,90 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/test_fixtures.dart';
 
 void main() {
+  testWidgets('rotation gate waits for Begin practice before an attempt', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration(milliseconds: 100),
+            flankerLeadDuration: Duration(milliseconds: 100),
+            responseDeadline: Duration(milliseconds: 2000),
+            interTrialIntervals: <Duration>[Duration(milliseconds: 500)],
+            practiceTrials: 1,
+            scoredTrialCount: 1,
+            scoredDuration: Duration(minutes: 3),
+          ),
+          lockOrientation: false,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('flanker-start-practice')));
+    await tester.pump();
+    expect(
+      find.text('Hold your phone steady and focus on the centre arrow.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('flanker-begin-practice')), findsOneWidget);
+    expect(
+      await fixture.repository.events(type: EventType.taskStarted),
+      isEmpty,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const Key('flanker-centre-arrow')), findsNothing);
+    await tester.tap(find.byKey(const Key('flanker-begin-practice')));
+    await tester.pump();
+    expect(
+      await fixture.repository.events(type: EventType.taskStarted),
+      hasLength(1),
+    );
+    expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
+  });
+
+  testWidgets('practice completion waits for Start task before scored trials', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration.zero,
+            flankerLeadDuration: Duration.zero,
+            responseDeadline: Duration(milliseconds: 2000),
+            interTrialIntervals: <Duration>[Duration.zero],
+            practiceTrials: 1,
+            scoredTrialCount: 1,
+            scoredDuration: Duration(minutes: 3),
+            practiceFeedback: Duration(milliseconds: 1),
+          ),
+          lockOrientation: false,
+        ),
+      ),
+    );
+    await _pumpUntilFlankers(tester);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('flanker-left-response')));
+    await tester.pump(const Duration(milliseconds: 2));
+    expect(find.text('Practice complete'), findsOneWidget);
+    expect(find.byKey(const Key('flanker-start-task')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const Key('flanker-centre-arrow')), findsNothing);
+    expect(
+      await fixture.repository.events(type: EventType.flankerCompleted),
+      isEmpty,
+    );
+    await tester.tap(find.byKey(const Key('flanker-start-task')));
+    await tester.pump();
+    expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
+  });
+
   testWidgets('renders five equal fixed cells and stages the centre arrow', (
     tester,
   ) async {
@@ -123,6 +207,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('flanker-start-practice')));
     await tester.pump();
+    await tester.tap(find.byKey(const Key('flanker-begin-practice')));
+    await tester.pump();
     expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -232,6 +318,10 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('flanker-start-practice')));
       await tester.pump();
+      await tester.tap(find.byKey(const Key('flanker-begin-practice')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('flanker-start-task')));
+      await tester.pump();
       expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
@@ -326,6 +416,14 @@ FlankerProtocol _protocol({required int scoredTrials}) => FlankerProtocol(
 Future<void> _pumpUntilFlankers(WidgetTester tester) async {
   if (find.byKey(const Key('flanker-start-practice')).evaluate().isNotEmpty) {
     await tester.tap(find.byKey(const Key('flanker-start-practice')));
+    await tester.pump();
+  }
+  if (find.byKey(const Key('flanker-begin-practice')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const Key('flanker-begin-practice')));
+    await tester.pump();
+  }
+  if (find.byKey(const Key('flanker-start-task')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const Key('flanker-start-task')));
   }
   for (var attempt = 0; attempt < 10; attempt++) {
     await tester.pump(const Duration(milliseconds: 1));

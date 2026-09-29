@@ -21,11 +21,11 @@ void main() {
     expect(first, hasLength(50));
     expect(
       first.where((t) => t.condition == FlankerCondition.congruent),
-      hasLength(33),
+      hasLength(25),
     );
     expect(
       first.where((t) => t.condition == FlankerCondition.incongruent),
-      hasLength(17),
+      hasLength(25),
     );
 
     final left = first.where((t) => t.direction == ArrowDirection.left).length;
@@ -57,9 +57,45 @@ void main() {
     );
     expect(sequences.practice, hasLength(10));
     expect(
+      sequences.practice.where(
+        (trial) => trial.condition == FlankerCondition.congruent,
+      ),
+      hasLength(5),
+    );
+    expect(
+      sequences.practice.where(
+        (trial) => trial.condition == FlankerCondition.incongruent,
+      ),
+      hasLength(5),
+    );
+    expect(
       sequences.scored,
       FlankerSequenceGenerator(seed: 42 ^ 0x5f3759df).generate(),
     );
+  });
+
+  test('condition and centre direction cells stay balanced across seeds', () {
+    for (var seed = 0; seed < 100; seed++) {
+      for (final count in <int>[10, 50]) {
+        final trials = FlankerSequenceGenerator(seed: seed).generate(count);
+        final cells = <String, int>{};
+        for (final trial in trials) {
+          final key = '${trial.condition.name}-${trial.direction.name}';
+          cells[key] = (cells[key] ?? 0) + 1;
+        }
+        final values = <int>[
+          for (final condition in FlankerCondition.values)
+            for (final direction in ArrowDirection.values)
+              cells['${condition.name}-${direction.name}'] ?? 0,
+        ];
+        expect(
+          values.reduce((a, b) => a > b ? a : b) -
+              values.reduce((a, b) => a < b ? a : b),
+          lessThanOrEqualTo(1),
+          reason: 'seed $seed, count $count',
+        );
+      }
+    }
   });
 
   test(

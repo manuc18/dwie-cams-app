@@ -6,6 +6,7 @@ import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/ui/participant/help_screen.dart';
 import 'package:dwie_cams_app/ui/participant/task_preview_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_fixtures.dart';
@@ -71,6 +72,16 @@ void main() {
   testWidgets('Flanker preview starts practice without creating an attempt', (
     tester,
   ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     final fixture = await _fixture();
 
     await tester.pumpWidget(
@@ -82,7 +93,17 @@ void main() {
     await tester.tap(find.text('Flanker'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('flanker-start-practice')));
+    await tester.pumpAndSettle();
+    expect(find.text('Landscape mode'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('flanker-begin-practice')))
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.byKey(const Key('flanker-begin-practice')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
 
     expect(find.textContaining('Practice'), findsOneWidget);
     expect(

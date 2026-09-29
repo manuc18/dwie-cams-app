@@ -40,6 +40,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
   final List<FlankerTrial> _trials = <FlankerTrial>[];
   final Stopwatch _monotonicWatch = Stopwatch();
   Timer? _timer;
+  Timer? _scoredTimer;
   String? _attempt;
   int _practiceIndex = 0;
   int _scoredIndex = 0;
@@ -53,6 +54,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
   bool _finished = false;
   bool _disposed = false;
   bool _started = false, _starting = false, _orientationLocked = false;
+  bool _orientationReady = false, _awaitingScoredStart = false;
   String? _pendingAbortReason;
   String? _practiceFeedback;
 
@@ -81,7 +83,6 @@ final class _FlankerScreenState extends State<FlankerScreen>
       _started = true;
       _starting = true;
     });
-    _monotonicWatch.start();
     if (widget.lockOrientation) {
       await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
         DeviceOrientation.landscapeLeft,
@@ -93,6 +94,19 @@ final class _FlankerScreenState extends State<FlankerScreen>
       await _restore();
       return;
     }
+    if (mounted) {
+      setState(() {
+        _orientationReady = true;
+        _starting = false;
+      });
+    }
+  }
+
+  Future<void> _beginPractice() async {
+    if (!_orientationReady || _starting || _attempt != null || _disposed) {
+      return;
+    }
+    setState(() => _starting = true);
     _attempt = widget.previewMode
         ? 'preview'
         : await widget.controller.startAssessment(
@@ -103,9 +117,28 @@ final class _FlankerScreenState extends State<FlankerScreen>
       await _abort(_pendingAbortReason ?? 'screen_closed');
       return;
     }
+    _monotonicWatch.start();
     _sessionStartMonotonicMs = _nowMonotonicMs;
-    _scheduleTrial(widget.protocol.fixationDuration);
+    if (widget.protocol.practiceTrials == 0) {
+      setState(() => _awaitingScoredStart = true);
+    } else {
+      _scheduleTrial(widget.protocol.fixationDuration);
+    }
     if (mounted) setState(() => _starting = false);
+  }
+
+  void _beginScoredBlock() {
+    if (!_awaitingScoredStart || _finished || _attempt == null) return;
+    _sessionStartMonotonicMs = _nowMonotonicMs;
+    _scoredStartMonotonicMs = 0;
+    setState(() {
+      _awaitingScoredStart = false;
+      _practiceFeedback = null;
+    });
+    _scheduleTrial(widget.protocol.fixationDuration);
+    _scoredTimer = Timer(widget.protocol.scoredDuration, () {
+      if (!_finished) unawaited(_complete());
+    });
   }
 
   void _scheduleTrial(Duration neutralDuration) {
@@ -132,7 +165,6 @@ final class _FlankerScreenState extends State<FlankerScreen>
   void _showTargetStage() {
     if (!mounted || _finished) return;
     _targetOnsetMonotonicMs = _sessionElapsedMs;
-    _scoredStartMonotonicMs ??= _isPractice ? null : _sessionElapsedMs;
     setState(() => _showTarget = true);
     _timer = Timer(
       widget.protocol.responseDeadline,
@@ -200,7 +232,14 @@ final class _FlankerScreenState extends State<FlankerScreen>
         : spec.interTrialInterval;
     _timer = Timer(pause, () {
       _practiceFeedback = null;
-      _showFlankerStage();
+      if (wasPractice && !_isPractice) {
+        setState(() {
+          _awaitingScoredStart = true;
+          _showFixation = false;
+        });
+      } else {
+        _showFlankerStage();
+      }
     });
   }
 
@@ -208,6 +247,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
     if (_finished || _attempt == null) return;
     _finished = true;
     _timer?.cancel();
+    _scoredTimer?.cancel();
     final elapsed = Duration(
       milliseconds: _sessionElapsedMs - (_scoredStartMonotonicMs ?? 0),
     );
@@ -219,7 +259,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
         attemptId: _attempt!,
         payload: <String, Object?>{
           'instrument_version': 'dwie-arrow-matching-v2',
-          'generator_version': 'flanker-sequence-v2',
+          'generator_version': 'flanker-sequence-v3',
           'summary_version': 'flanker-summary-v2',
           'seed': widget.seed,
           'flanker_lead_ms': widget.protocol.flankerLeadDuration.inMilliseconds,
@@ -239,6 +279,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
     _pendingAbortReason ??= reason;
     if (_finished) return;
     _timer?.cancel();
+    _scoredTimer?.cancel();
     if (_attempt == null) {
       await _restore();
       return;
@@ -275,6 +316,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _scoredTimer?.cancel();
     if (_started && !_finished) unawaited(_abort('screen_closed'));
     super.dispose();
   }
@@ -314,6 +356,26 @@ final class _FlankerScreenState extends State<FlankerScreen>
             ),
           ),
         ),
+      );
+    }
+    if (!_orientationReady || _attempt == null) {
+      return _transition(
+        context,
+        title: 'Landscape mode',
+        message: 'Hold your phone steady and focus on the centre arrow.',
+        buttonLabel: 'Begin practice',
+        buttonKey: const Key('flanker-begin-practice'),
+        onPressed: _starting ? null : _beginPractice,
+      );
+    }
+    if (_awaitingScoredStart) {
+      return _transition(
+        context,
+        title: 'Practice complete',
+        message: 'The task is ready. Respond quickly and accurately.',
+        buttonLabel: 'Start task',
+        buttonKey: const Key('flanker-start-task'),
+        onPressed: _beginScoredBlock,
       );
     }
     final spec = _currentSpec;
@@ -405,6 +467,41 @@ final class _FlankerScreenState extends State<FlankerScreen>
       ),
     );
   }
+
+  Widget _transition(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String buttonLabel,
+    required Key buttonKey,
+    required VoidCallback? onPressed,
+  }) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(title, style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 12),
+                Text(message),
+                const SizedBox(height: 24),
+                FilledButton(
+                  key: buttonKey,
+                  onPressed: onPressed,
+                  child: Text(buttonLabel),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget? _arrowFor(int index, ArrowDirection target, ArrowDirection flank) {
     final isCentre = index == 2;

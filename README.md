@@ -11,11 +11,11 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.2+6 adds the approved thin-track questionnaire sliders and separates UI-preview tools from participant builds. It includes the 1.3.1 task usability work: explicit PVT-B/Flanker instruction gates, responsive PVT-B controls, Flanker fixation cues, and three-item CBI-S pages. Protocol 1.3, schema 4, schedules, timing, scoring, and export formats are unchanged.
+- Version 1.3.3+7 balances the arrow Flanker at 25 congruent and 25 incongruent scored trials, adds a landscape orientation gate and explicit practice-to-task start for Flanker and PVT-B, and moves the complete PVT-B control group upward by 24 logical pixels. The PVT-B export includes versioned display metadata. Protocol 1.3, schema 4, schedules, and scoring remain unchanged.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
-See [Device validation](docs/device-validation.md) for the detailed validation matrix.
+See [Device validation](docs/device-validation.md) for the detailed validation matrix and [cognitive task methods](docs/task-methods-1.3.3.md) for reportable task parameters and display choices.
 
 ## Phase 1 capabilities
 
@@ -194,7 +194,9 @@ EMA and CBI-S save encrypted drafts and resume at the first unanswered item. PVT
 
 EMA uses a seven-point anchored scale and begins with no response selected. Its resting handle is shown at the left edge only as a visual affordance; it does not store value 1 until the participant taps or drags. EMA, CBI-S, and VAS-F provide a 64-pixel touch region: participants can tap anywhere or drag smoothly, and discrete responses settle on an allowed value. PVT-B uses a separate stimulus panel and response button, a 10-second practice, a three-minute scored block, 0–3 second randomized delays, a 30-second omission timeout, and a 355 ms lapse threshold. Flanker uses 10 practice trials and 50 scored trials within a three-minute cap, with 500 ms fixation, 100 ms flanker lead, and a 2,000 ms response deadline. Its five equal 48×48 logical-pixel arrow cells use a dark navy `#102A43` stroke, with a centred fixation cross before and between trials. CBI-S presents three numbered items per page on a five-point Never-to-Always scale, with persistent Back/Continue controls and the final item alone on page nine. The primary CBI-S score uses the refined 23-item definition (items 10 and 22 excluded); an explicitly labelled exploratory 25-item score reverse-scores item 10. Scores are research outcomes, not diagnoses.
 
-PVT-B and Flanker show brief instructions before practice. No task attempt, orientation lock, or task timer begins until the participant presses **Start practice**. For PVT-B, the fixed stimulus panel is up to 240 logical pixels wide and 140 high, with a black background, 4-pixel dark-red `#8B0000` outline, and a 48-pixel yellow `#FFEB3B` counter. The physically separate teal PRESS button is a responsive 96–120-pixel square. Cognitive testing must be completed on the same validated phone model/configuration for within-study comparability.
+PVT-B and Flanker show brief instructions before practice. No task attempt or orientation lock begins until the participant presses **Start practice**. Flanker then shows a short landscape orientation screen; **Begin practice** starts its attempt and practice trials. Both tasks pause after practice until **Start task** is pressed, so reading time is excluded from scored timing. For PVT-B, the fixed stimulus panel is up to 240 logical pixels wide and 140 high, with a black background, 4-pixel dark-red `#8B0000` outline, and a 48-pixel yellow `#FFEB3B` counter. The physically separate teal PRESS button is a responsive 96–120-pixel square. The entire control group sits 24 logical pixels above the screen centre. These display dimensions are the DWIE mobile adaptation, not standard PVT-B dimensions; they are versioned in the encrypted export. Cognitive testing must be completed on the same validated phone model/configuration for within-study comparability.
+
+The Flanker generator version `flanker-sequence-v3` uses 25 congruent and 25 incongruent trials, 25 left and 25 right centre arrows, and 12–13 trials in each condition-by-direction cell. Earlier `v2` sessions used 33/17 conditions and should be distinguished during analysis. The approved 500 ms fixation, 100 ms flank lead, 2,000 ms response deadline, 10 practice trials, 50 scored-trial limit, and three-minute scored cap remain the task settings.
 
 ### Day 0 supervised laboratory flow
 

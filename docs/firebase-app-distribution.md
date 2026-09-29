@@ -49,6 +49,12 @@ git status --ignored --short android/key.properties
 scripts/build_android_release.sh
 ```
 
+The script checks formatting, analysis, and tests, then removes Flutter's
+dev-only `integration_test` reference from its ignored generated Android
+registrant before invoking the release build. Flutter 3.48 excludes that
+plugin from the release classpath. Do not add the test plugin to production
+dependencies or manually edit the generated file; the script handles it.
+
 The universal APK is written to:
 
 ```text
@@ -65,7 +71,7 @@ aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 ```
 
 For this release, the package must be `org.dwie.research.dwie_cams_app`, the
-version must be `1.3.2` (code `6`), and the label must be `DWIE Study`.
+version must be `1.3.3` (code `7`), and the label must be `DWIE Study`.
 
 The locally verified Phase 1 certificate SHA-256 fingerprint is
 `49:C1:2D:9C:0C:56:56:28:A4:44:52:FF:75:D4:78:05:2F:53:79:F9:27:5F:4A:E8:AF:30:FC:01:A0:70:68:EE`.

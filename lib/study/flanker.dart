@@ -64,7 +64,7 @@ final class FlankerSequenceGenerator {
   final Random _random;
   List<FlankerTrialSpec> generate([int count = 50]) {
     if (count < 1) return const <FlankerTrialSpec>[];
-    final incongruentCount = (count / 3).round();
+    final incongruentCount = count ~/ 2;
     final congruentCount = count - incongruentCount;
     final leftCount = count ~/ 2;
     final conditions = _constrainedValues(
@@ -73,12 +73,33 @@ final class FlankerSequenceGenerator {
       FlankerCondition.incongruent,
       incongruentCount,
     );
-    final directions = _constrainedValues(
-      ArrowDirection.left,
-      leftCount,
-      ArrowDirection.right,
-      count - leftCount,
-    );
+    late List<ArrowDirection> directions;
+    var balanced = false;
+    for (var attempt = 0; attempt < 10000; attempt++) {
+      directions = _constrainedValues(
+        ArrowDirection.left,
+        leftCount,
+        ArrowDirection.right,
+        count - leftCount,
+      );
+      final cells = <String, int>{};
+      for (var index = 0; index < count; index++) {
+        final key = '${conditions[index].name}-${directions[index].name}';
+        cells[key] = (cells[key] ?? 0) + 1;
+      }
+      final values = <int>[
+        for (final condition in FlankerCondition.values)
+          for (final direction in ArrowDirection.values)
+            cells['${condition.name}-${direction.name}'] ?? 0,
+      ];
+      if (values.reduce(min) + 1 >= values.reduce(max)) {
+        balanced = true;
+        break;
+      }
+    }
+    if (!balanced) {
+      throw StateError('Unable to balance Flanker condition and direction.');
+    }
     final intervals = <Duration>[];
     final standardIntervals = FlankerProtocol.standard.interTrialIntervals;
     for (var i = 0; i < count; i++) {

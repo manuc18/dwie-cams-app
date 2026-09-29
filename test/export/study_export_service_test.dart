@@ -241,6 +241,10 @@ void main() {
             'instrument_version': 'pvt-b-v1',
             'summary_version': 'pvt-summary-v1',
             'lapse_threshold_ms': 355,
+            'presentation': <String, Object?>{
+              'version': 'dwie-pvtb-mobile-v2',
+              'stimulus_panel_width_dp': 240,
+            },
             'trials': <Object?>[
               <String, Object?>{
                 'delay_ms': 1200,
@@ -383,7 +387,12 @@ void main() {
     expect(emaCsv, contains('"ema-legacy","DWIE-P001","deployment-1"'));
     expect(emaCsv, contains('"ema-v2","DWIE-P001","deployment-1"'));
     final pvtSessions = utf8.decode(verified.files['tables/pvt_sessions.csv']!);
-    expect(pvtSessions, contains('"lapse_threshold_ms","trial_count"'));
+    expect(
+      pvtSessions,
+      contains('"lapse_threshold_ms","presentation","trial_count"'),
+    );
+    expect(pvtSessions, contains('dwie-pvtb-mobile-v2'));
+    expect(pvtSessions, contains('stimulus_panel_width_dp'));
     expect(pvtSessions, contains('"pvt-complete-1"'));
     final pvtTrials = utf8.decode(verified.files['tables/pvt_trials.csv']!);
     expect(

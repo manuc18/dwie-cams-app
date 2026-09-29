@@ -177,6 +177,8 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('flanker-start-practice')));
     await tester.tap(find.byKey(const Key('flanker-start-practice')));
     await tester.pump();
+    await tester.tap(find.byKey(const Key('flanker-begin-practice')));
+    await tester.pump();
 
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('flanker-left-response')), findsOneWidget);
