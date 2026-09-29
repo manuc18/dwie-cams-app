@@ -15,7 +15,7 @@ No server URL or credentials are required for Phase 1.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
-See [Device validation](docs/device-validation.md) for the detailed validation matrix and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable task parameters and display choices. The [1.3.3 methods](docs/task-methods-1.3.3.md) remain available for analysis of earlier exports.
+See [1.3.4 release validation](docs/device-validation-1.3.4.md) for build evidence and pending phone checks, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. The signed APK is built at `build/app/outputs/flutter-apk/DWIE-Study-1.3.4+8.apk` and is not committed to Git.
 
 ## Phase 1 capabilities
 
