@@ -22,11 +22,8 @@ void main() {
           seed: 42,
           protocol: const FlankerProtocol(
             fixationDuration: Duration(milliseconds: 100),
-            flankerLeadDuration: Duration(milliseconds: 100),
-            responseDeadline: Duration(milliseconds: 2000),
-            interTrialIntervals: <Duration>[Duration(milliseconds: 500)],
+            responseDeadline: Duration(milliseconds: 1500),
             practiceTrials: 1,
-            scoredTrialCount: 1,
             scoredDuration: Duration(minutes: 3),
           ),
           lockOrientation: false,
@@ -66,11 +63,8 @@ void main() {
           seed: 42,
           protocol: const FlankerProtocol(
             fixationDuration: Duration.zero,
-            flankerLeadDuration: Duration.zero,
-            responseDeadline: Duration(milliseconds: 2000),
-            interTrialIntervals: <Duration>[Duration.zero],
+            responseDeadline: Duration(milliseconds: 1500),
             practiceTrials: 1,
-            scoredTrialCount: 1,
             scoredDuration: Duration(minutes: 3),
             practiceFeedback: Duration(milliseconds: 1),
           ),
@@ -95,7 +89,7 @@ void main() {
     expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
   });
 
-  testWidgets('renders five equal fixed cells and stages the centre arrow', (
+  testWidgets('renders all five equal, static arrows at the same onset', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(640, 360));
@@ -106,7 +100,7 @@ void main() {
         home: FlankerScreen(
           controller: fixture.controller,
           seed: 42,
-          protocol: _protocol(scoredTrials: 1),
+          protocol: _protocol(),
           lockOrientation: false,
         ),
       ),
@@ -127,15 +121,10 @@ void main() {
       expect(cell, findsOneWidget);
       expect(tester.getSize(cell), const Size(48, 48));
     }
-    expect(find.byKey(const Key('flanker-centre-arrow')), findsNothing);
+    expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
     expect(find.byKey(const Key('flanker-arrow-0')), findsOneWidget);
     expect(find.byKey(const Key('flanker-arrow-4')), findsOneWidget);
     expect(find.textContaining('← ←'), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 98));
-    expect(find.byKey(const Key('flanker-centre-arrow')), findsNothing);
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
   });
 
   testWidgets('uses landscape while mounted and restores orientations', (
@@ -163,7 +152,7 @@ void main() {
         home: FlankerScreen(
           controller: fixture.controller,
           seed: 42,
-          protocol: _protocol(scoredTrials: 1),
+          protocol: _protocol(),
         ),
       ),
     );
@@ -192,11 +181,8 @@ void main() {
           seed: 42,
           protocol: const FlankerProtocol(
             fixationDuration: Duration(milliseconds: 100),
-            flankerLeadDuration: Duration(milliseconds: 100),
-            responseDeadline: Duration(milliseconds: 2000),
-            interTrialIntervals: <Duration>[Duration(milliseconds: 500)],
+            responseDeadline: Duration(milliseconds: 1500),
             practiceTrials: 1,
-            scoredTrialCount: 1,
             scoredDuration: Duration(minutes: 3),
           ),
           lockOrientation: false,
@@ -215,7 +201,6 @@ void main() {
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
   });
@@ -229,11 +214,8 @@ void main() {
           seed: 42,
           protocol: const FlankerProtocol(
             fixationDuration: Duration.zero,
-            flankerLeadDuration: Duration.zero,
-            responseDeadline: Duration(milliseconds: 2000),
-            interTrialIntervals: <Duration>[Duration.zero],
+            responseDeadline: Duration(milliseconds: 1500),
             practiceTrials: 2,
-            scoredTrialCount: 1,
             scoredDuration: Duration(minutes: 3),
             practiceFeedback: Duration(milliseconds: 1),
           ),
@@ -258,9 +240,7 @@ void main() {
     );
   });
 
-  testWidgets('starts RT at centre onset and closes at two seconds', (
-    tester,
-  ) async {
+  testWidgets('starts RT at simultaneous arrow onset', (tester) async {
     final fixture = await _readyEveningController();
     var monotonicMs = 0;
     await tester.pumpWidget(
@@ -268,30 +248,28 @@ void main() {
         home: FlankerScreen(
           controller: fixture.controller,
           seed: 42,
-          protocol: _protocol(scoredTrials: 1),
+          protocol: _protocol(),
           lockOrientation: false,
           monotonicNowMs: () => monotonicMs,
         ),
       ),
     );
     await _pumpUntilFlankers(tester);
-    monotonicMs = 100;
-    await tester.pump(const Duration(milliseconds: 99));
-    monotonicMs = 850;
+    monotonicMs = 750;
     await tester.tap(find.byKey(const Key('flanker-left-response')));
     await tester.pump();
-
+    await tester.pump(const Duration(minutes: 3));
     final completed = await fixture.repository.events(
       type: EventType.flankerCompleted,
     );
     expect(completed, hasLength(1));
     final trials = completed.single.payload['trials']! as List<Object?>;
-    final trial = (trials.single! as Map<Object?, Object?>)
+    final trial = (trials.first! as Map<Object?, Object?>)
         .cast<String, Object?>();
     expect(trial['response_ms'], 750);
     expect(trial['flanker_onset_monotonic_ms'], 0);
-    expect(trial['stimulus_onset_monotonic_ms'], 100);
-    expect(trial['inter_trial_interval_ms'], isA<int>());
+    expect(trial['stimulus_onset_monotonic_ms'], 0);
+    expect(trial['inter_trial_interval_ms'], 0);
   });
 
   testWidgets(
@@ -305,11 +283,8 @@ void main() {
             seed: 42,
             protocol: const FlankerProtocol(
               fixationDuration: Duration(milliseconds: 100),
-              flankerLeadDuration: Duration(milliseconds: 100),
-              responseDeadline: Duration(milliseconds: 2000),
-              interTrialIntervals: <Duration>[Duration(milliseconds: 500)],
+              responseDeadline: Duration(milliseconds: 1500),
               practiceTrials: 0,
-              scoredTrialCount: 2,
               scoredDuration: Duration(minutes: 3),
             ),
             lockOrientation: false,
@@ -324,16 +299,17 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const Key('flanker-left-response')));
       await tester.pump();
       expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 499));
+      await tester.pump(const Duration(milliseconds: 99));
       expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
     },
   );
 
-  testWidgets('records an omission only at the two-second deadline', (
+  testWidgets('records an omission only at the 1500 ms deadline', (
     tester,
   ) async {
     final fixture = await _readyEveningController();
@@ -342,32 +318,65 @@ void main() {
         home: FlankerScreen(
           controller: fixture.controller,
           seed: 42,
-          protocol: _protocol(scoredTrials: 1),
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration(milliseconds: 100),
+            responseDeadline: Duration(milliseconds: 1500),
+            practiceTrials: 0,
+            scoredDuration: Duration(minutes: 3),
+          ),
           lockOrientation: false,
         ),
       ),
     );
     await _pumpUntilFlankers(tester);
-    await tester.pump(const Duration(milliseconds: 99));
-    await tester.pump(const Duration(milliseconds: 1999));
-    expect(
-      await fixture.repository.events(type: EventType.flankerCompleted),
-      isEmpty,
-    );
+    await tester.pump(const Duration(milliseconds: 1499));
+    expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1));
+    expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
+    await tester.pump(const Duration(minutes: 3));
     await tester.pump();
     final completed = await fixture.repository.events(
       type: EventType.flankerCompleted,
     );
     expect(completed, hasLength(1));
     final trials = completed.single.payload['trials']! as List<Object?>;
-    final trial = (trials.single! as Map<Object?, Object?>)
+    final trial = (trials.first! as Map<Object?, Object?>)
         .cast<String, Object?>();
     expect(trial['omitted'], isTrue);
-    expect(trial['response_ms'], 2000);
+    expect(trial['response_ms'], 1500);
   });
 
-  testWidgets('completes immediately after exactly fifty scored trials', (
+  testWidgets('rejects a tap at the deadline even if its timer is delayed', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    var monotonicMs = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: _protocol(),
+          lockOrientation: false,
+          monotonicNowMs: () => monotonicMs,
+        ),
+      ),
+    );
+    await _pumpUntilFlankers(tester);
+    monotonicMs = 1500;
+    await tester.tap(find.byKey(const Key('flanker-left-response')));
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 3));
+    final completed = await fixture.repository.events(
+      type: EventType.flankerCompleted,
+    );
+    final trials = completed.single.payload['trials']! as List<Object?>;
+    final first = (trials.first! as Map<Object?, Object?>).cast<String, Object?>();
+    expect(first['omitted'], isTrue);
+    expect(first['response_ms'], 1500);
+  });
+
+  testWidgets('does not start another row after the timer ends in fixation', (
     tester,
   ) async {
     final fixture = await _readyEveningController();
@@ -376,41 +385,106 @@ void main() {
         home: FlankerScreen(
           controller: fixture.controller,
           seed: 42,
-          protocol: _protocol(scoredTrials: 50),
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration(milliseconds: 100),
+            responseDeadline: Duration(milliseconds: 1500),
+            practiceTrials: 0,
+            scoredDuration: Duration(milliseconds: 150),
+          ),
           lockOrientation: false,
         ),
       ),
     );
     await _pumpUntilFlankers(tester);
-    await tester.pump(const Duration(milliseconds: 99));
-    for (var trialIndex = 0; trialIndex < 50; trialIndex++) {
-      expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('flanker-left-response')));
-      await tester.pump();
-      if (trialIndex < 49) {
-        await tester.pump(const Duration(milliseconds: 2000));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
+    await tester.tap(find.byKey(const Key('flanker-left-response')));
+    await tester.pump();
+    expect(find.byKey(const Key('flanker-fixation')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    final completed = await fixture.repository.events(
+      type: EventType.flankerCompleted,
+    );
+    expect(completed, hasLength(1));
+    expect(completed.single.payload['scored_trial_count'], 1);
+  });
+
+  testWidgets('runs until three minutes and finishes an in-flight trial', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: const FlankerProtocol(
+            fixationDuration: Duration(milliseconds: 20),
+            responseDeadline: Duration(milliseconds: 1500),
+            practiceTrials: 0,
+            scoredDuration: Duration(milliseconds: 100),
+          ),
+          lockOrientation: false,
+        ),
+      ),
+    );
+    await _pumpUntilFlankers(tester);
+    expect(find.text('Flanker · 3 minutes'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('flanker-left-response')));
     await tester.pump();
 
     final completed = await fixture.repository.events(
       type: EventType.flankerCompleted,
     );
     expect(completed, hasLength(1));
-    expect(completed.single.payload['scored_trial_count'], 50);
-    expect(completed.single.payload['trials'], hasLength(50));
+    expect(completed.single.payload['scored_trial_count'], 1);
+    expect(completed.single.payload['trials'], hasLength(1));
+    expect(
+      completed.single.payload['generator_version'],
+      'flanker-sequence-v4',
+    );
+    expect(
+      (completed.single.payload['congruent_trial_count'] as int) +
+          (completed.single.payload['incongruent_trial_count'] as int),
+      1,
+    );
+  });
+
+  testWidgets('does not stop at the old 50-trial or proposed 80-trial count', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FlankerScreen(
+          controller: fixture.controller,
+          seed: 42,
+          protocol: _protocol(),
+          lockOrientation: false,
+        ),
+      ),
+    );
+    await _pumpUntilFlankers(tester);
+    for (var index = 0; index < 81; index++) {
+      expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('flanker-left-response')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(find.text('Flanker · 3 minutes'), findsOneWidget);
+    expect(
+      await fixture.repository.events(type: EventType.flankerCompleted),
+      isEmpty,
+    );
   });
 }
 
-FlankerProtocol _protocol({required int scoredTrials}) => FlankerProtocol(
+FlankerProtocol _protocol() => const FlankerProtocol(
   fixationDuration: Duration.zero,
-  flankerLeadDuration: const Duration(milliseconds: 100),
-  responseDeadline: const Duration(milliseconds: 2000),
-  interTrialIntervals: const <Duration>[Duration.zero],
+  responseDeadline: Duration(milliseconds: 1500),
   practiceTrials: 0,
-  scoredTrialCount: scoredTrials,
-  scoredDuration: const Duration(minutes: 3),
+  scoredDuration: Duration(minutes: 3),
 );
 
 Future<void> _pumpUntilFlankers(WidgetTester tester) async {
@@ -426,7 +500,7 @@ Future<void> _pumpUntilFlankers(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('flanker-start-task')));
   }
   for (var attempt = 0; attempt < 10; attempt++) {
-    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 10));
     if (find.byKey(const Key('flanker-arrow-0')).evaluate().isNotEmpty) return;
   }
   fail('Flanker stage did not appear.');

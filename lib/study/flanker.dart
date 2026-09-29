@@ -7,153 +7,88 @@ enum ArrowDirection { left, right }
 final class FlankerProtocol {
   const FlankerProtocol({
     required this.fixationDuration,
-    required this.flankerLeadDuration,
     required this.responseDeadline,
-    required this.interTrialIntervals,
     required this.practiceTrials,
-    required this.scoredTrialCount,
     required this.scoredDuration,
     this.practiceFeedback = const Duration(milliseconds: 500),
   });
   static const standard = FlankerProtocol(
-    fixationDuration: Duration(milliseconds: 500),
-    flankerLeadDuration: Duration(milliseconds: 100),
-    responseDeadline: Duration(milliseconds: 2000),
-    interTrialIntervals: <Duration>[
-      Duration(milliseconds: 500),
-      Duration(milliseconds: 1250),
-      Duration(milliseconds: 2000),
-    ],
+    fixationDuration: Duration(milliseconds: 800),
+    responseDeadline: Duration(milliseconds: 1500),
     practiceTrials: 10,
-    scoredTrialCount: 50,
     scoredDuration: Duration(minutes: 3),
   );
-  final Duration fixationDuration,
-      flankerLeadDuration,
-      responseDeadline,
-      scoredDuration;
-  final List<Duration> interTrialIntervals;
-  final int practiceTrials, scoredTrialCount;
+  final Duration fixationDuration, responseDeadline, scoredDuration;
+  final int practiceTrials;
   final Duration practiceFeedback;
-
-  Duration get interTrialInterval => interTrialIntervals.first;
 }
 
 final class FlankerTrialSpec {
-  const FlankerTrialSpec({
-    required this.condition,
-    required this.direction,
-    this.interTrialInterval = const Duration(milliseconds: 500),
-  });
+  const FlankerTrialSpec({required this.condition, required this.direction});
   final FlankerCondition condition;
   final ArrowDirection direction;
-  final Duration interTrialInterval;
   @override
   bool operator ==(Object other) =>
       other is FlankerTrialSpec &&
       other.condition == condition &&
-      other.direction == direction &&
-      other.interTrialInterval == interTrialInterval;
+      other.direction == direction;
   @override
-  int get hashCode => Object.hash(condition, direction, interTrialInterval);
+  int get hashCode => Object.hash(condition, direction);
 }
 
 final class FlankerSequenceGenerator {
   FlankerSequenceGenerator({required this.seed}) : _random = Random(seed);
   final int seed;
   final Random _random;
-  List<FlankerTrialSpec> generate([int count = 50]) {
-    if (count < 1) return const <FlankerTrialSpec>[];
-    final incongruentCount = count ~/ 2;
-    final congruentCount = count - incongruentCount;
-    final leftCount = count ~/ 2;
-    final conditions = _constrainedValues(
-      FlankerCondition.congruent,
-      congruentCount,
-      FlankerCondition.incongruent,
-      incongruentCount,
-    );
-    late List<ArrowDirection> directions;
-    var balanced = false;
-    for (var attempt = 0; attempt < 10000; attempt++) {
-      directions = _constrainedValues(
-        ArrowDirection.left,
-        leftCount,
-        ArrowDirection.right,
-        count - leftCount,
-      );
-      final cells = <String, int>{};
-      for (var index = 0; index < count; index++) {
-        final key = '${conditions[index].name}-${directions[index].name}';
-        cells[key] = (cells[key] ?? 0) + 1;
-      }
-      final values = <int>[
-        for (final condition in FlankerCondition.values)
-          for (final direction in ArrowDirection.values)
-            cells['${condition.name}-${direction.name}'] ?? 0,
-      ];
-      if (values.reduce(min) + 1 >= values.reduce(max)) {
-        balanced = true;
-        break;
-      }
-    }
-    if (!balanced) {
-      throw StateError('Unable to balance Flanker condition and direction.');
-    }
-    final intervals = <Duration>[];
-    final standardIntervals = FlankerProtocol.standard.interTrialIntervals;
-    for (var i = 0; i < count; i++) {
-      intervals.add(standardIntervals[i % standardIntervals.length]);
-    }
-    intervals.shuffle(_random);
+  final List<FlankerTrialSpec> _trials = <FlankerTrialSpec>[];
 
-    return List.unmodifiable(<FlankerTrialSpec>[
-      for (var i = 0; i < count; i++)
-        FlankerTrialSpec(
-          condition: conditions[i],
-          direction: directions[i],
-          interTrialInterval: intervals[i],
-        ),
-    ]);
+  FlankerTrialSpec trialAt(int index) {
+    if (index < 0) throw RangeError.index(index, _trials);
+    while (_trials.length <= index) {
+      _appendBalancedBlock();
+    }
+    return _trials[index];
   }
 
-  List<T> _constrainedValues<T>(
-    T first,
-    int firstCount,
-    T second,
-    int secondCount,
-  ) {
-    for (var attempt = 0; attempt < 10000; attempt++) {
-      var firstRemaining = firstCount;
-      var secondRemaining = secondCount;
-      final result = <T>[];
-      while (firstRemaining + secondRemaining > 0) {
-        final blocksFirst =
-            result.length >= 3 &&
-            result.skip(result.length - 3).every((value) => value == first);
-        final blocksSecond =
-            result.length >= 3 &&
-            result.skip(result.length - 3).every((value) => value == second);
-        final availableFirst = firstRemaining > 0 && !blocksFirst;
-        final availableSecond = secondRemaining > 0 && !blocksSecond;
-        if (!availableFirst && !availableSecond) break;
-        final chooseFirst =
-            availableFirst &&
-            (!availableSecond ||
-                _random.nextInt(firstRemaining + secondRemaining) <
-                    firstRemaining);
-        if (chooseFirst) {
-          result.add(first);
-          firstRemaining--;
-        } else {
-          result.add(second);
-          secondRemaining--;
-        }
-      }
-      if (result.length == firstCount + secondCount) return result;
-    }
-    throw StateError('Unable to generate a constrained Flanker sequence.');
+  List<FlankerTrialSpec> generate(int count) {
+    if (count <= 0) return const <FlankerTrialSpec>[];
+    trialAt(count - 1);
+    return List<FlankerTrialSpec>.unmodifiable(_trials.take(count));
   }
+
+  void _appendBalancedBlock() {
+    final cells = <FlankerTrialSpec>[
+      for (final condition in FlankerCondition.values)
+        for (final direction in ArrowDirection.values)
+          FlankerTrialSpec(condition: condition, direction: direction),
+    ];
+    for (var attempt = 0; attempt < 100; attempt++) {
+      cells.shuffle(_random);
+      final candidate = <FlankerTrialSpec>[..._trials.takeLast(3), ...cells];
+      if (_longestRun(candidate.map((trial) => trial.condition)) <= 3 &&
+          _longestRun(candidate.map((trial) => trial.direction)) <= 3) {
+        _trials.addAll(cells);
+        return;
+      }
+    }
+    throw StateError('Unable to generate a balanced Flanker block.');
+  }
+}
+
+extension _LastItems<T> on List<T> {
+  Iterable<T> takeLast(int count) => skip(max(0, length - count));
+}
+
+int _longestRun<T>(Iterable<T> values) {
+  T? previous;
+  var run = 0;
+  var longest = 0;
+  for (final value in values) {
+    run = value == previous ? run + 1 : 1;
+    previous = value;
+    longest = max(longest, run);
+  }
+  return longest;
 }
 
 final class FlankerSequences {
@@ -161,15 +96,12 @@ final class FlankerSequences {
   factory FlankerSequences.generate({
     required int seed,
     required int practiceCount,
-    required int scoredCount,
   }) => FlankerSequences(
     practice: FlankerSequenceGenerator(seed: seed).generate(practiceCount),
-    scored: FlankerSequenceGenerator(
-      seed: seed ^ 0x5f3759df,
-    ).generate(scoredCount),
+    scored: FlankerSequenceGenerator(seed: seed ^ 0x5f3759df),
   );
   final List<FlankerTrialSpec> practice;
-  final List<FlankerTrialSpec> scored;
+  final FlankerSequenceGenerator scored;
 }
 
 final class FlankerTrial {

@@ -6,7 +6,7 @@ enum EmaPeriod { morning, evening }
 
 abstract final class StudySchema {
   static const currentVersion = 4;
-  static const protocolVersion = '1.3';
+  static const protocolVersion = '1.4';
 }
 
 final class Enrollment {

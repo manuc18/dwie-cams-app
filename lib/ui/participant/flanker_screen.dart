@@ -35,7 +35,6 @@ final class _FlankerScreenState extends State<FlankerScreen>
   late final FlankerSequences _sequences = FlankerSequences.generate(
     seed: widget.seed,
     practiceCount: widget.protocol.practiceTrials,
-    scoredCount: widget.protocol.scoredTrialCount,
   );
   final List<FlankerTrial> _trials = <FlankerTrial>[];
   final Stopwatch _monotonicWatch = Stopwatch();
@@ -55,6 +54,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
   bool _disposed = false;
   bool _started = false, _starting = false, _orientationLocked = false;
   bool _orientationReady = false, _awaitingScoredStart = false;
+  bool _timeLimitReached = false;
   String? _pendingAbortReason;
   String? _practiceFeedback;
 
@@ -65,10 +65,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
       _nowMonotonicMs - (_sessionStartMonotonicMs ?? _nowMonotonicMs);
   FlankerTrialSpec get _currentSpec {
     if (_isPractice) return _sequences.practice[_practiceIndex];
-    final index = _scoredIndex >= _sequences.scored.length
-        ? _sequences.scored.length - 1
-        : _scoredIndex;
-    return _sequences.scored[index];
+    return _sequences.scored.trialAt(_scoredIndex);
   }
 
   @override
@@ -130,14 +127,18 @@ final class _FlankerScreenState extends State<FlankerScreen>
   void _beginScoredBlock() {
     if (!_awaitingScoredStart || _finished || _attempt == null) return;
     _sessionStartMonotonicMs = _nowMonotonicMs;
-    _scoredStartMonotonicMs = 0;
+    _scoredStartMonotonicMs = _nowMonotonicMs;
+    _timeLimitReached = false;
     setState(() {
       _awaitingScoredStart = false;
       _practiceFeedback = null;
     });
     _scheduleTrial(widget.protocol.fixationDuration);
     _scoredTimer = Timer(widget.protocol.scoredDuration, () {
-      if (!_finished) unawaited(_complete());
+      if (_finished) return;
+      _timeLimitReached = true;
+      // Finish an already-visible trial, but never start one after the limit.
+      if (!_showTarget) unawaited(_complete());
     });
   }
 
@@ -149,23 +150,25 @@ final class _FlankerScreenState extends State<FlankerScreen>
       _showTarget = false;
       _showFixation = true;
     });
-    _timer = Timer(neutralDuration, _showFlankerStage);
+    _timer = Timer(neutralDuration, _showStimulus);
   }
 
-  void _showFlankerStage() {
+  void _showStimulus() {
     if (!mounted || _finished) return;
+    if (!_isPractice &&
+        (_timeLimitReached ||
+            _sessionElapsedMs >=
+                widget.protocol.scoredDuration.inMilliseconds)) {
+      unawaited(_complete());
+      return;
+    }
     _flankerOnsetMonotonicMs = _sessionElapsedMs;
+    _targetOnsetMonotonicMs = _flankerOnsetMonotonicMs;
     setState(() {
       _showFixation = false;
       _showFlankers = true;
+      _showTarget = true;
     });
-    _timer = Timer(widget.protocol.flankerLeadDuration, _showTargetStage);
-  }
-
-  void _showTargetStage() {
-    if (!mounted || _finished) return;
-    _targetOnsetMonotonicMs = _sessionElapsedMs;
-    setState(() => _showTarget = true);
     _timer = Timer(
       widget.protocol.responseDeadline,
       () => _record(
@@ -177,10 +180,19 @@ final class _FlankerScreenState extends State<FlankerScreen>
 
   void _respond(ArrowDirection response) {
     if (!_showTarget || _finished || _targetOnsetMonotonicMs == null) return;
-    _record(response, responseMs: _sessionElapsedMs - _targetOnsetMonotonicMs!);
+    final latency = _sessionElapsedMs - _targetOnsetMonotonicMs!;
+    if (latency >= widget.protocol.responseDeadline.inMilliseconds) {
+      _record(
+        null,
+        responseMs: widget.protocol.responseDeadline.inMilliseconds,
+      );
+    } else {
+      _record(response, responseMs: latency);
+    }
   }
 
   void _record(ArrowDirection? response, {required int responseMs}) {
+    if (!_showTarget || _finished) return;
     _timer?.cancel();
     final spec = _currentSpec;
     final timestamp = widget.controller.currentTimestamp;
@@ -195,7 +207,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
       flankerOnsetMonotonicMs: _flankerOnsetMonotonicMs,
       stimulusOnsetMonotonicMs: _targetOnsetMonotonicMs,
       responseMonotonicMs: _sessionElapsedMs,
-      interTrialIntervalMs: spec.interTrialInterval.inMilliseconds,
+      interTrialIntervalMs: widget.protocol.fixationDuration.inMilliseconds,
       sourceTimestamp: timestamp.sourceIso8601,
       utcTimestamp: timestamp.utcTimestamp.toIso8601String(),
       sourceOffsetMinutes: timestamp.sourceOffsetMinutes,
@@ -212,33 +224,30 @@ final class _FlankerScreenState extends State<FlankerScreen>
       _trials.add(trial);
       _scoredIndex++;
     }
-    final isFinalScoredTrial =
-        !wasPractice && _scoredIndex >= widget.protocol.scoredTrialCount;
-    if (mounted && !isFinalScoredTrial) {
+    if (mounted) {
       setState(() {
         _showFlankers = false;
         _showTarget = false;
         _showFixation = true;
       });
     }
-    if (isFinalScoredTrial) {
-      _showFlankers = false;
-      _showTarget = false;
+    if (!wasPractice && _timeLimitReached) {
       unawaited(_complete());
       return;
     }
-    final pause = wasPractice
-        ? widget.protocol.practiceFeedback
-        : spec.interTrialInterval;
-    _timer = Timer(pause, () {
+    if (!wasPractice) {
+      _scheduleTrial(widget.protocol.fixationDuration);
+      return;
+    }
+    _timer = Timer(widget.protocol.practiceFeedback, () {
       _practiceFeedback = null;
-      if (wasPractice && !_isPractice) {
+      if (!_isPractice) {
         setState(() {
           _awaitingScoredStart = true;
           _showFixation = false;
         });
       } else {
-        _showFlankerStage();
+        _scheduleTrial(widget.protocol.fixationDuration);
       }
     });
   }
@@ -249,7 +258,8 @@ final class _FlankerScreenState extends State<FlankerScreen>
     _timer?.cancel();
     _scoredTimer?.cancel();
     final elapsed = Duration(
-      milliseconds: _sessionElapsedMs - (_scoredStartMonotonicMs ?? 0),
+      milliseconds:
+          _nowMonotonicMs - (_scoredStartMonotonicMs ?? _nowMonotonicMs),
     );
     final summary = FlankerSummary.fromTrials(_trials, scoredElapsed: elapsed);
     if (!widget.previewMode) {
@@ -258,14 +268,24 @@ final class _FlankerScreenState extends State<FlankerScreen>
         EmaPeriod.evening,
         attemptId: _attempt!,
         payload: <String, Object?>{
-          'instrument_version': 'dwie-arrow-matching-v2',
-          'generator_version': 'flanker-sequence-v3',
+          'instrument_version': 'dwie-arrow-matching-v3',
+          'generator_version': 'flanker-sequence-v4',
           'summary_version': 'flanker-summary-v2',
           'seed': widget.seed,
-          'flanker_lead_ms': widget.protocol.flankerLeadDuration.inMilliseconds,
+          'fixation_ms': widget.protocol.fixationDuration.inMilliseconds,
+          'flanker_lead_ms': 0,
           'response_deadline_ms':
               widget.protocol.responseDeadline.inMilliseconds,
-          'scored_trial_count': widget.protocol.scoredTrialCount,
+          'scored_duration_target_ms':
+              widget.protocol.scoredDuration.inMilliseconds,
+          'scored_elapsed_ms': elapsed.inMilliseconds,
+          'scored_trial_count': _trials.length,
+          'congruent_trial_count': _trials
+              .where((trial) => trial.condition == FlankerCondition.congruent)
+              .length,
+          'incongruent_trial_count': _trials
+              .where((trial) => trial.condition == FlankerCondition.incongruent)
+              .length,
           'trials': _trials.map((trial) => trial.toJson()).toList(),
           'summary': summary.toJson(),
         },
@@ -342,7 +362,8 @@ final class _FlankerScreenState extends State<FlankerScreen>
                     const Text(
                       'Focus on the centre arrow and ignore the arrows beside it.\n\n'
                       'Press LEFT when the centre arrow points left and RIGHT when it points right. '
-                      'A + appears between trials. Respond quickly and accurately.',
+                      'All five arrows appear together after a +. Respond before they disappear. '
+                      'The scored task lasts 3 minutes.',
                     ),
                     const SizedBox(height: 20),
                     FilledButton(
@@ -394,7 +415,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
                 _isPractice
                     ? 'Practice ${_practiceIndex + 1} of ${widget.protocol.practiceTrials} · '
                           'focus on the centre arrow'
-                    : 'Arrow matching · ${_scoredIndex + 1} of ${widget.protocol.scoredTrialCount}',
+                    : 'Flanker · 3 minutes',
                 textAlign: TextAlign.center,
               ),
               const Spacer(),
