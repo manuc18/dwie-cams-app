@@ -49,15 +49,13 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: <Widget>[
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(child: Text(widget.leftAnchor)),
-          const SizedBox(width: 12),
-          Expanded(child: Text(widget.rightAnchor, textAlign: TextAlign.end)),
-        ],
+      Text(
+        widget.value == null
+            ? 'Move the slider to choose a response'
+            : '${widget.value} of 100',
+        key: const Key('selected-vas-response'),
+        textAlign: TextAlign.center,
       ),
-      const SizedBox(height: 8),
       LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
@@ -116,10 +114,17 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
                             _markerWidth / 2,
                         child: Container(
                           width: _markerWidth,
-                          height: 36,
+                          height: _markerWidth,
                           decoration: BoxDecoration(
                             color: Theme.of(context).colorScheme.primary,
-                            borderRadius: BorderRadius.circular(12),
+                            shape: BoxShape.circle,
+                            boxShadow: const <BoxShadow>[
+                              BoxShadow(
+                                blurRadius: 3,
+                                offset: Offset(0, 1),
+                                color: Color(0x33000000),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -144,6 +149,16 @@ final class _ContinuousVasSliderState extends State<ContinuousVasSlider> {
             ),
           );
         },
+      ),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(child: Text('0  ${widget.leftAnchor}')),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text('100  ${widget.rightAnchor}', textAlign: TextAlign.end),
+          ),
+        ],
       ),
     ],
   );

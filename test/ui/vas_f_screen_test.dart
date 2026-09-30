@@ -28,7 +28,8 @@ void main() {
     expect(find.text('Item 2 of 18'), findsOneWidget);
     expect(find.byKey(const Key('vas-marker-1')), findsNothing);
     expect(find.text('50'), findsNothing);
-    final next = find.widgetWithText(FilledButton, 'Next');
+    expect(find.byKey(const Key('vas-bottom-navigation')), findsOneWidget);
+    final next = find.widgetWithText(FilledButton, 'Continue');
     expect(tester.widget<FilledButton>(next).onPressed, isNull);
 
     await tester.tap(find.byKey(const Key('vas-control-1')));

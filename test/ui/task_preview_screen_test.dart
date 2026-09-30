@@ -2,6 +2,7 @@ import 'package:dwie_cams_app/app/app_controller.dart';
 import 'package:dwie_cams_app/app/theme.dart';
 import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
+import 'package:dwie_cams_app/study/lab_assessment.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/ui/participant/help_screen.dart';
 import 'package:dwie_cams_app/ui/participant/task_preview_screen.dart';
@@ -67,6 +68,71 @@ void main() {
 
     expect(await fixture.repository.events(), hasLength(before.length));
     expect(fixture.controller.latestCbiSDraft(), isEmpty);
+  });
+
+  testWidgets('lab questionnaire previews do not write study data', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+    final before = await fixture.repository.events();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DwieTheme.light,
+        home: TaskPreviewScreen(controller: fixture.controller),
+      ),
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lab day PSS-10'));
+    await tester.pumpAndSettle();
+
+    final slider = find.byKey(const Key('response-slider')).first;
+    await tester.tapAt(tester.getRect(slider).center);
+    await tester.pump();
+
+    expect(await fixture.repository.events(), hasLength(before.length));
+    expect(
+      fixture.controller.latestLabQuestionnaireDraft(
+        instrument: 'pss-10-en-v1',
+        phase: LabAssessmentPhase.preExperiment,
+      ),
+      isEmpty,
+    );
+  });
+
+  testWidgets('preview exposes the after-experiment VAS-F separately', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+    final before = await fixture.repository.events();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DwieTheme.light,
+        home: TaskPreviewScreen(controller: fixture.controller),
+      ),
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lab day VAS-F · Before experiment'), findsOneWidget);
+    expect(find.text('Lab day VAS-F · After experiment'), findsOneWidget);
+    await tester.tap(find.text('Lab day VAS-F · After experiment'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('VAS-F · After experiment'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('vas-control-1')));
+    await tester.pump();
+
+    expect(await fixture.repository.events(), hasLength(before.length));
+    expect(
+      fixture.controller.latestLabQuestionnaireDraft(
+        instrument: 'vas-f-electronic-0-100-v1',
+        phase: LabAssessmentPhase.postExperiment,
+      ),
+      isEmpty,
+    );
   });
 
   testWidgets('Flanker preview starts practice without creating an attempt', (

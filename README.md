@@ -11,11 +11,11 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.4+8 makes the Flanker a three-minute scored block with pseudorandom, balanced four-condition groups, an 800 ms fixation cross, a simultaneous static five-arrow display, and a 1,500 ms response deadline. It records the actual trial and condition counts. Protocol 1.4 and Flanker instrument version 3 distinguish these data from earlier task versions; schema 4 and study schedules remain unchanged.
+- Version 1.3.5+9 fixes Lab Day PSS-10 and VAS-F navigation, keeps Back/Continue controls visible, and gives both questionnaires consistent slider response controls. It preserves the 1.3.4 Flanker protocol and existing participant data.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
-See [1.3.4 release validation](docs/device-validation-1.3.4.md) for build evidence and pending phone checks, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. The signed APK is built at `build/app/outputs/flutter-apk/DWIE-Study-1.3.4+8.apk` and is not committed to Git.
+See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest broader device-validation record, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable cognitive-task parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. The signed APK is built at `build/app/outputs/flutter-apk/DWIE-Study-1.3.5+9.apk` and is not committed to Git.
 
 ## Phase 1 capabilities
 
@@ -131,8 +131,8 @@ While `flutter run` is active:
 ### Preview scheduled tasks during UI testing
 
 The normal `lib/main.dart` entry point contains no route to the task-preview
-menu. To inspect EMA, PVT-B, Flanker, and CBI-S outside their scheduled study
-windows, explicitly run the separate UI-testing entry point:
+menu. To inspect EMA, PVT-B, Flanker, CBI-S, PSS-10, and VAS-F outside their
+scheduled study windows, explicitly run the separate UI-testing entry point:
 
 ```bash
 flutter run -t lib/main_preview.dart -d <android-device-id>

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
+import '../../study/lab_assessment.dart';
 import '../../study/study_models.dart';
 import 'cbi_s_screen.dart';
 import 'ema_screen.dart';
 import 'flanker_screen.dart';
+import 'pss10_screen.dart';
 import 'pvt_screen.dart';
+import 'vas_f_screen.dart';
 
 final class TaskPreviewScreen extends StatelessWidget {
   const TaskPreviewScreen({required this.controller, super.key});
@@ -91,6 +94,41 @@ final class TaskPreviewScreen extends StatelessWidget {
               CbiSScreen(
                 controller: controller,
                 startAttempt: false,
+                previewMode: true,
+              ),
+            ),
+          ),
+          _TaskTile(
+            title: 'Lab day PSS-10',
+            subtitle: 'Ten pre-experiment stress questions',
+            icon: Icons.tune,
+            onTap: () => _open(
+              context,
+              Pss10Screen(controller: controller, previewMode: true),
+            ),
+          ),
+          _TaskTile(
+            title: 'Lab day VAS-F · Before experiment',
+            subtitle: 'Pre-experiment fatigue sliders',
+            icon: Icons.linear_scale,
+            onTap: () => _open(
+              context,
+              VasFScreen(
+                controller: controller,
+                phase: LabAssessmentPhase.preExperiment,
+                previewMode: true,
+              ),
+            ),
+          ),
+          _TaskTile(
+            title: 'Lab day VAS-F · After experiment',
+            subtitle: 'Post-experiment fatigue sliders',
+            icon: Icons.linear_scale,
+            onTap: () => _open(
+              context,
+              VasFScreen(
+                controller: controller,
+                phase: LabAssessmentPhase.postExperiment,
                 previewMode: true,
               ),
             ),

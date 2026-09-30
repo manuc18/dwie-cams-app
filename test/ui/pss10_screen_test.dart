@@ -21,14 +21,25 @@ void main() {
     expect(find.text('Question 1 of 10'), findsOneWidget);
     expect(find.text('Question 2 of 10'), findsOneWidget);
     expect(find.text('Question 3 of 10'), findsNothing);
-    expect(find.text('Never'), findsNWidgets(2));
-    expect(find.text('Very Often'), findsNWidgets(2));
-    final next = find.widgetWithText(FilledButton, 'Next');
+    expect(find.text('0  Never'), findsNWidgets(2));
+    expect(find.text('4  Very Often'), findsNWidgets(2));
+    expect(find.byKey(const Key('pss-bottom-navigation')), findsOneWidget);
+    final next = find.widgetWithText(FilledButton, 'Continue');
     expect(tester.widget<FilledButton>(next).onPressed, isNull);
 
-    await tester.tap(find.byKey(const Key('pss-1-2')));
+    final firstSlider = find.descendant(
+      of: find.byKey(const Key('pss-response-1')),
+      matching: find.byKey(const Key('response-slider')),
+    );
+    final firstRect = tester.getRect(firstSlider);
+    await tester.tapAt(firstRect.center);
     await tester.pump();
-    await tester.tap(find.byKey(const Key('pss-2-3')));
+    final secondSlider = find.descendant(
+      of: find.byKey(const Key('pss-response-2')),
+      matching: find.byKey(const Key('response-slider')),
+    );
+    final secondRect = tester.getRect(secondSlider);
+    await tester.tapAt(Offset(secondRect.center.dx + 40, secondRect.center.dy));
     await tester.pump();
     expect(tester.widget<FilledButton>(next).onPressed, isNotNull);
     expect(
@@ -44,7 +55,13 @@ void main() {
       MaterialApp(home: Pss10Screen(controller: controller)),
     );
     await tester.pump();
-    expect(find.byKey(const Key('pss-selected-1-2')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('pss-response-1')),
+        matching: find.byKey(const Key('selected-response-slider')),
+      ),
+      findsOneWidget,
+    );
   });
 }
 

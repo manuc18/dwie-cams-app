@@ -212,7 +212,8 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('Next'), 200);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.byKey(const Key('pss-bottom-navigation')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
@@ -231,7 +232,8 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('Next'), 200);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.byKey(const Key('vas-bottom-navigation')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
