@@ -2,7 +2,7 @@
 
 Date: 2026-10-15
 
-Status: design approved in conversation; written-spec review pending
+Status: approved by the study owner on 2026-10-15; implementation planning only
 
 ## Purpose and scope
 
