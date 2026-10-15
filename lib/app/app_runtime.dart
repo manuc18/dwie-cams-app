@@ -3,9 +3,28 @@ import 'dart:async';
 import '../export/study_export_service.dart';
 import '../storage/export_passphrase_store.dart';
 import '../storage/researcher_authenticator.dart';
+import '../storage/secure_key_store.dart';
+import '../sync/pairing_client.dart';
+import '../sync/pairing_store.dart';
 import 'app_controller.dart';
 
 typedef AppRuntimeLoader = Future<AppRuntime> Function();
+
+/// No endpoint is enabled by default; credentials arrive only via pairing.
+/// Until institutional release
+/// approval, configuration is explicitly restricted to synthetic builds.
+PairingClient? createConfiguredPairingClient({
+  String endpoint = const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
+  bool syntheticEnabled = const bool.fromEnvironment('DWIE_SYNTHETIC_SYNC'),
+  PairingStore? store,
+}) {
+  if (!syntheticEnabled || endpoint.isEmpty) return null;
+  return PairingClient(
+    endpoint: Uri.parse(endpoint),
+    store: store ?? PairingStore(FlutterSecureKeyStore()),
+    allowInsecureLocalhost: syntheticEnabled,
+  );
+}
 
 Future<AppRuntime> initializeAppRuntime({
   required AppController controller,

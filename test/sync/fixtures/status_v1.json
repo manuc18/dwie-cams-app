@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "participant_id": "SYNTHETIC-001",
+  "deployment_id": "synthetic-deployment-001",
+  "protocol_version": "dwie-v1",
+  "app_version": "1.0.0",
+  "revision": 1,
+  "source_at": "2026-10-15T06:00:00.000Z",
+  "phase": "baseline",
+  "study_day": 1,
+  "tasks": [
+    { "day": 1, "period": "morning", "kind": "ema", "state": "completed" },
+    { "day": 1, "period": "morning", "kind": "pvt", "state": "due" },
+    { "day": 1, "period": "evening", "kind": "cbi_s", "state": "not_yet_due" }
+  ],
+  "collection_state": "collecting",
+  "permission_health": {
+    "notifications": "allowed",
+    "physical_activity": "allowed",
+    "usage_access": "needs_setup",
+    "battery_optimization": "unavailable"
+  }
+}
