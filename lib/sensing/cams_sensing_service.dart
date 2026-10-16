@@ -82,6 +82,7 @@ final class CamsSensingService implements SensingService {
       StreamController<CollectionHealth>.broadcast();
   StreamSubscription<Measurement>? _measurementSubscription;
   bool _started = false;
+  bool _accepting = false;
   final _writes = SensingWriteDrain();
 
   @override
@@ -177,8 +178,10 @@ final class CamsSensingService implements SensingService {
       enrollment.deploymentId,
     );
     await _client.tryDeployment(study.studyDeploymentId, study.deviceRoleName);
+    _accepting = true;
     _measurementSubscription = _client.measurements.listen(
       (Measurement measurement) {
+        if (!_accepting) return;
         unawaited(_writes.track(_processMeasurement(measurement)));
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -235,6 +238,7 @@ final class CamsSensingService implements SensingService {
 
   @override
   Future<void> stop() async {
+    _accepting = false;
     _client.pause();
     await _measurementSubscription?.cancel();
     _measurementSubscription = null;

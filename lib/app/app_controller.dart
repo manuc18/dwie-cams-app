@@ -27,6 +27,7 @@ final class AppController extends ChangeNotifier {
     EmaNotificationService? notificationService,
     this.statusSync,
     this.finalArchive,
+    this.completionCheckInterval = const Duration(minutes: 1),
   }) : _repository = repository,
        _sensingService = sensingService,
        _now = now,
@@ -39,6 +40,7 @@ final class AppController extends ChangeNotifier {
   final IdProvider _newId;
   final EmaNotificationService? _notificationService;
   final String appVersion;
+  final Duration completionCheckInterval;
   StatusSyncCoordinator? statusSync;
   FinalArchiveCoordinator? finalArchive;
   FinalArchiveState finalArchiveState = FinalArchiveState.notEnabled;
@@ -49,6 +51,8 @@ final class AppController extends ChangeNotifier {
   bool _shuttingDown = false;
   StreamSubscription<CollectionHealth>? _healthSubscription;
   Future<void>? _collectionStart;
+  Timer? _completionTimer;
+  Future<void>? _completionQueue;
 
   bool isInitialized = false;
   bool isBusy = false;
@@ -118,6 +122,9 @@ final class AppController extends ChangeNotifier {
   }
 
   Future<void> initializeBackgroundServices() async {
+    _completionTimer ??= Timer.periodic(completionCheckInterval, (_) {
+      unawaited(_completeStudyIfDue());
+    });
     await _refreshPermissionsSafely();
     await retryCollection();
     if (engine?.snapshot.isComplete == true) await _sensingService.stop();
@@ -377,11 +384,14 @@ final class AppController extends ChangeNotifier {
     if (activeEngine == null) return;
     await _refreshPermissionsSafely();
     await activeEngine.recordClockContextIfChanged();
-    await activeEngine.markMissedEmaWindows();
-    await activeEngine.completeIfDue();
+    await _completeStudyIfDue();
+    if (!activeEngine.snapshot.isComplete) {
+      await activeEngine.markMissedEmaWindows();
+    }
     if (_isStudyActive() && setupComplete) {
       await retryCollection();
-    } else if (activeEngine.snapshot.isComplete) {
+    } else if (activeEngine.snapshot.isComplete &&
+        collectionHealth.state != CollectionHealthState.stopped) {
       await _sensingService.stop();
     }
     await _synchronizeNotificationsSafely();
@@ -392,7 +402,9 @@ final class AppController extends ChangeNotifier {
 
   Future<String> archiveAndReset() async {
     late String archivePath;
+    await _completeStudyIfDue();
     _resetting = true;
+    await _completionQueue;
     await _syncQueue;
     await _archiveQueue;
     try {
@@ -473,6 +485,8 @@ final class AppController extends ChangeNotifier {
   }
 
   void _onCollectionHealth(CollectionHealth health) {
+    // Measurements wake this path even if a suspended runtime delayed its timer.
+    unawaited(_completeStudyIfDue());
     final previousState = collectionHealth.state;
     collectionHealth = health.state == CollectionHealthState.attentionNeeded
         ? CollectionHealth(
@@ -483,7 +497,9 @@ final class AppController extends ChangeNotifier {
           )
         : _healthWithPermissionGuidance(health);
     notifyListeners();
-    if (previousState != collectionHealth.state) unawaited(refreshStatusSync());
+    if (previousState != collectionHealth.state && _completionQueue == null) {
+      unawaited(refreshStatusSync());
+    }
   }
 
   CollectionHealth _healthWithPermissionGuidance(CollectionHealth health) {
@@ -548,6 +564,8 @@ final class AppController extends ChangeNotifier {
 
   Future<void> shutdown() async {
     _shuttingDown = true;
+    _completionTimer?.cancel();
+    await _completionQueue;
     await _syncQueue;
     await _archiveQueue;
     await statusSync?.flushPending();
@@ -604,9 +622,54 @@ final class AppController extends ChangeNotifier {
     })().whenComplete(() => _archiveQueue = null);
   }
 
+  /// The same runtime owns both the collector and this timer while backgrounded.
+  /// Close intake and drain accepted writes before taking the idle-sensing lease.
+  /// Never acquire a lease by stealing it from a live owner.
+  Future<void> _completeStudyIfDue() {
+    if (_resetting || _shuttingDown || currentPhase != StudyPhase.complete) {
+      return Future<void>.value();
+    }
+    return _completionQueue ??= (() async {
+      try {
+        if (engine?.snapshot.isComplete == true &&
+            collectionHealth.state == CollectionHealthState.stopped) {
+          await refreshFinalArchive();
+          return;
+        }
+        await _collectionStart;
+        await _sensingService.stop();
+        final outbox = finalArchive?.outbox;
+        final resetLease = outbox?.acquire();
+        try {
+          final sensingLease = outbox?.acquireIdleSensing();
+          try {
+            // Reload events: a headless worker may already have completed it.
+            await engine?.initializeForFinalArchive();
+          } finally {
+            sensingLease?.close();
+          }
+        } finally {
+          resetLease?.close();
+        }
+        collectionHealth = const CollectionHealth(
+          state: CollectionHealthState.stopped,
+        );
+        await refreshStatusSync();
+        await refreshFinalArchive();
+        await _synchronizeNotificationsSafely();
+      } on Object {
+        // Contention/storage failures retain ownership safety; timer/worker retry.
+        if (!_shuttingDown) {
+          errorMessage = 'Study completion needs another attempt.';
+        }
+      }
+    })().whenComplete(() => _completionQueue = null);
+  }
+
   @override
   void dispose() {
     _shuttingDown = true;
+    _completionTimer?.cancel();
     unawaited(_healthSubscription?.cancel());
     super.dispose();
   }

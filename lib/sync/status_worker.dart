@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
@@ -22,8 +23,170 @@ import '../study/study_models.dart';
 import 'final_archive_client.dart';
 import 'final_archive_coordinator.dart';
 import 'final_archive_outbox.dart';
+import '../sensing/sensing_service.dart';
+import '../study/study_schedule.dart';
+import 'status_projector.dart';
+import 'status_v1.dart';
 
 const dailyStatusTask = 'dwie.status.daily.v1';
+
+Future<bool> runDailyStudyWork({
+  required EncryptedSqliteRepository repository,
+  required PairingStore pairingStore,
+  required ExportPassphraseStore passphraseStore,
+  required StatusClient? statusClient,
+  required FinalArchiveClient? archiveClient,
+  required String appVersion,
+  StudyExporter? exporter,
+  DateTime Function()? now,
+}) async {
+  var retry = false;
+  final clock = now ?? DateTime.now;
+  try {
+    if (statusClient != null) {
+      await _queueHeadlessCompletion(
+        repository,
+        pairingStore,
+        statusClient,
+        appVersion,
+        clock,
+      );
+    }
+  } on Object {
+    retry = true;
+  }
+  // Send the durable completion before expensive export. A worker terminated
+  // during export must not repeatedly postpone this independent contact.
+  var status = SyncResult.pending;
+  try {
+    status = await runStatusWork(
+      repository: repository,
+      pairingStore: pairingStore,
+      client: statusClient,
+    );
+  } on Object {
+    retry = true;
+  }
+  try {
+    final archive = await runFinalArchiveWork(
+      repository: repository,
+      pairingStore: pairingStore,
+      passphraseStore: passphraseStore,
+      client: archiveClient,
+      appVersion: appVersion,
+      exporter: exporter,
+      now: clock,
+    );
+    retry = retry || archive == FinalArchiveState.pending;
+  } on Object {
+    retry = true;
+  }
+  return !retry && status != SyncResult.pending;
+}
+
+Future<void> _queueHeadlessCompletion(
+  EncryptedSqliteRepository repository,
+  PairingStore pairingStore,
+  StatusClient client,
+  String appVersion,
+  DateTime Function() now,
+) async {
+  final pairing = await pairingStore.load();
+  if (pairing == null || pairing.endpoint != client.endpoint) return;
+  final outbox = FinalArchiveOutbox.forDatabase(repository.databasePath);
+  final reset = outbox.acquire();
+  try {
+    final snapshot = await repository.snapshot();
+    if (snapshot.enrollment?.deploymentId != pairing.deploymentId ||
+        snapshot.protocol == null ||
+        StudySchedule(
+              snapshot.enrollment!,
+              snapshot.protocol!,
+            ).phaseAt(now()) !=
+            StudyPhase.complete) {
+      return;
+    }
+    final sensing = outbox.acquireIdleSensing();
+    try {
+      final engine = StudyEngine(
+        enrollment: snapshot.enrollment!,
+        protocol: snapshot.protocol!,
+        repository: repository,
+        now: () => SourceTimestamp.fromDateTime(now()),
+        newId: const Uuid().v4,
+        appVersion: appVersion,
+      );
+      await engine.initializeForFinalArchive();
+      final latest = await repository.latestStatus(pairing.deploymentId);
+      final previous = latest == null
+          ? null
+          : jsonDecode(latest.payload) as Map<String, dynamic>;
+      if (previous?['phase'] == 'complete') return;
+      final completed = (await repository.events(
+        type: EventType.studyCompleted,
+      )).firstWhere((event) => event.deploymentId == pairing.deploymentId);
+      final healthTime =
+          previous == null ||
+              (previous.containsKey('health_source_at') &&
+                  previous['health_source_at'] == null)
+          ? null
+          : DateTime.parse(
+              (previous['health_source_at'] ?? previous['source_at']) as String,
+            );
+      final collection = switch (previous?['collection_state']) {
+        'collecting' => CollectionHealthState.collecting,
+        'stopped' => CollectionHealthState.stopped,
+        'attention_needed' => CollectionHealthState.attentionNeeded,
+        _ => CollectionHealthState.notStarted,
+      };
+      final permissions = <PermissionKind, PermissionState>{};
+      final previousPermissions =
+          previous?['permission_health'] as Map<String, dynamic>?;
+      for (final kind in PermissionKind.values) {
+        final key = switch (kind) {
+          PermissionKind.physicalActivity => 'physical_activity',
+          PermissionKind.usageAccess => 'usage_access',
+          PermissionKind.batteryOptimization => 'battery_optimization',
+          _ => kind.name,
+        };
+        permissions[kind] = switch (previousPermissions?[key]) {
+          'allowed' => PermissionState.allowed,
+          'needs_setup' => PermissionState.needsSetup,
+          _ => PermissionState.unavailable,
+        };
+      }
+      await repository.queueStatus(pairing.deploymentId, (revision, current) {
+        final projected = projectStatus(
+          current,
+          completed.sourceTime.wallClock,
+          CollectionHealth(state: collection),
+          permissions,
+          revision,
+          appVersion: appVersion,
+        );
+        return StatusV1(
+          participantId: projected.participantId,
+          deploymentId: projected.deploymentId,
+          protocolVersion: projected.protocolVersion,
+          appVersion: projected.appVersion,
+          revision: revision,
+          sourceAt: completed.sourceTime.utcTimestamp,
+          healthSourceAt: healthTime,
+          healthObservationUnavailable: healthTime == null,
+          phase: projected.phase,
+          studyDay: projected.studyDay,
+          tasks: projected.tasks,
+          collectionState: collection,
+          permissionHealth: permissions,
+        );
+      });
+    } finally {
+      sensing.close();
+    }
+  } finally {
+    reset.close();
+  }
+}
 
 Future<void> registerDailyStatusWork() async {
   if (!Platform.isAndroid || createConfiguredStatusClient() == null) return;
@@ -63,22 +226,14 @@ void statusCallbackDispatcher() {
         file: file,
         key: key,
       );
-      final result = await runStatusWork(
+      return await runDailyStudyWork(
         repository: repository,
         pairingStore: pairing,
-        client: client,
-      );
-      final archiveResult = await runFinalArchiveWork(
-        repository: repository,
-        pairingStore: pairing,
+        statusClient: client,
         passphraseStore: SecureExportPassphraseStore(store),
-        client: createConfiguredFinalArchiveClient(),
+        archiveClient: createConfiguredFinalArchiveClient(),
         appVersion: await loadRuntimeAppVersion(),
       );
-      // Only transient failure requests WorkManager backoff. Authentication or
-      // contract failures retain the row for researcher action/next daily run.
-      return result != SyncResult.pending &&
-          archiveResult != FinalArchiveState.pending;
     } on Object {
       return false;
     } finally {

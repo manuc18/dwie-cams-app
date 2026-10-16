@@ -62,6 +62,7 @@ void main() {
       expect(after.enrollment, before.enrollment);
       expect(after.events, before.events);
       expect(find.textContaining('opaque-secret-token'), findsNothing);
+      controller.dispose();
     },
   );
 
@@ -102,6 +103,7 @@ void main() {
     await tester.tap(find.text('Save pairing'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Pairing saved on this phone'), findsOneWidget);
+    controller.dispose();
   });
 }
 

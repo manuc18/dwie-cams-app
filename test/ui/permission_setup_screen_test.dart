@@ -41,6 +41,7 @@ void main() {
       appVersion: '1.0.0',
     );
     await controller.initialize();
+    addTearDown(controller.dispose);
   });
 
   testWidgets('shows degraded permission states without blocking study', (

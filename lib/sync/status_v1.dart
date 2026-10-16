@@ -52,6 +52,8 @@ final class StatusV1 {
     required this.appVersion,
     required this.revision,
     required this.sourceAt,
+    this.healthSourceAt,
+    this.healthObservationUnavailable = false,
     required this.phase,
     required this.studyDay,
     required List<StatusTask> tasks,
@@ -66,6 +68,10 @@ final class StatusV1 {
   final String appVersion;
   final int revision;
   final DateTime sourceAt;
+
+  /// Last actual permission/collection observation; absent for legacy reports.
+  final DateTime? healthSourceAt;
+  final bool healthObservationUnavailable;
   final StudyPhase phase;
   final int? studyDay;
   final List<StatusTask> tasks;
@@ -80,6 +86,8 @@ final class StatusV1 {
     'app_version': appVersion,
     'revision': revision,
     'source_at': sourceAt.toUtc().toIso8601String(),
+    if (healthSourceAt != null || healthObservationUnavailable)
+      'health_source_at': healthSourceAt?.toUtc().toIso8601String(),
     'phase': switch (phase) {
       StudyPhase.preStudy => 'pre_study',
       StudyPhase.followUp => 'follow_up',

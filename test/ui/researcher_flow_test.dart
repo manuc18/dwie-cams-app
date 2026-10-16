@@ -159,6 +159,7 @@ void main() {
     expect(find.textContaining('DWIE-P001'), findsWidgets);
     expect(find.textContaining('deployment-1'), findsWidgets);
     expect(find.byKey(const Key('reset-participant-id')), findsOneWidget);
+    controller.dispose();
   });
 }
 

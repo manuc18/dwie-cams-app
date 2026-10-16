@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:cryptography/cryptography.dart';
@@ -13,6 +14,9 @@ import 'package:dwie_cams_app/sync/final_archive_coordinator.dart';
 import 'package:dwie_cams_app/sync/final_archive_outbox.dart';
 import 'package:dwie_cams_app/sync/pairing_store.dart';
 import 'package:dwie_cams_app/sync/status_worker.dart';
+import 'package:dwie_cams_app/sync/status_client.dart';
+import 'package:dwie_cams_app/sync/status_projector.dart';
+import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/app/app_controller.dart';
 import 'package:dwie_cams_app/app/app_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +35,7 @@ void main() {
   var code = 200;
   var wrongReceipt = false;
   final bodies = <List<int>>[];
+  final statuses = <Map<String, dynamic>>[];
   const deployment = '123e4567-e89b-42d3-a456-426614174000';
   final enrollment = Enrollment(
     participantId: 'DWIE-P001',
@@ -93,6 +98,21 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     endpoint = Uri.parse('http://127.0.0.1:${server.port}');
     server.listen((request) async {
+      if (request.uri.path.endsWith('/status')) {
+        final value =
+            jsonDecode(await utf8.decoder.bind(request).join())
+                as Map<String, dynamic>;
+        statuses.add(value);
+        request.response.statusCode = code;
+        request.response.write(
+          jsonEncode({
+            'acknowledged_revision': value['revision'],
+            'received_at': '2026-12-16T08:00:00Z',
+          }),
+        );
+        await request.response.close();
+        return;
+      }
       expect(request.method, 'PUT');
       expect(request.headers.contentType!.mimeType, 'application/octet-stream');
       expect(request.headers.value('authorization'), 'Bearer synthetic-token');
@@ -149,6 +169,136 @@ void main() {
   );
 
   test(
+    'live runtime closes without resume and drains accepted sensing before final export',
+    () async {
+      var time = DateTime(2026, 12, 15, 23, 59);
+      final sensing = _LiveSensing(
+        repository,
+        enrollment,
+        outbox.sensingLeasePath,
+      );
+      final controller = AppController(
+        repository: repository,
+        sensingService: sensing,
+        now: () => SourceTimestamp.fromDateTime(time),
+        newId: sequentialIds(),
+        appVersion: '1.3.6',
+        finalArchive: coordinator(),
+        completionCheckInterval: const Duration(milliseconds: 10),
+      );
+      try {
+        await controller.initialize();
+        await controller.completeSetup();
+        expect(sensing.accepting, isTrue);
+        final accepted = sensing.acceptFinalMeasurement();
+        time = DateTime(2026, 12, 16);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(sensing.accepting, isFalse);
+        expect(
+          await repository.events(type: EventType.studyCompleted),
+          isEmpty,
+        );
+        expect(exporter.calls, 0);
+        sensing.releaseWrite.complete();
+        await accepted;
+        for (
+          var i = 0;
+          i < 2000 && (await outbox.load(deployment))?.receivedAt == null;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        final item = (await outbox.load(deployment))!;
+        expect(item.receivedAt, isNotNull);
+        final verified = await StudyExportService(exportDirectory: directory)
+            .verifyExport(
+              item.file.path,
+              password: 'synthetic-participant-passphrase',
+            );
+        expect(
+          verified.files.values.map(utf8.decode).join(),
+          contains('accepted-before-closure'),
+        );
+        expect(
+          await repository.events(type: EventType.studyCompleted),
+          hasLength(1),
+        );
+        expect(exporter.calls, 1);
+      } finally {
+        if (!sensing.releaseWrite.isCompleted) sensing.releaseWrite.complete();
+        await controller.shutdown();
+      }
+    },
+  );
+
+  test(
+    'headless export failure still queues and retries a completion observation with old health time',
+    () async {
+      statuses.clear();
+      final observed = DateTime(2026, 12, 15, 20);
+      await repository.queueStatus(
+        deployment,
+        (revision, snapshot) => projectStatus(
+          snapshot,
+          observed,
+          const CollectionHealth(state: CollectionHealthState.collecting),
+          {
+            for (final kind in PermissionKind.values)
+              kind: PermissionState.allowed,
+          },
+          revision,
+        ),
+      );
+      await repository.acknowledgeStatus(deployment, 1, observed.toUtc());
+      exporter.fail = true;
+      var statusAttemptedBeforeExport = false;
+      exporter.beforeCreate = () {
+        statusAttemptedBeforeExport =
+            statuses.isNotEmpty && statuses.last['phase'] == 'complete';
+      };
+      code = 503;
+      final statusClient = StatusClient(
+        endpoint: endpoint,
+        allowInsecureLocalhost: true,
+      );
+      Future<bool> work() => runDailyStudyWork(
+        repository: repository,
+        pairingStore: pairing,
+        passphraseStore: passwords,
+        statusClient: statusClient,
+        archiveClient: coordinator().client,
+        exporter: exporter,
+        appVersion: '1.3.6',
+        now: () => DateTime(2026, 12, 16),
+      );
+      expect(await work(), isFalse);
+      expect(statusAttemptedBeforeExport, isTrue);
+      final queued = (await repository.latestStatus(deployment))!;
+      final payload = jsonDecode(queued.payload) as Map<String, dynamic>;
+      expect(payload['phase'], 'complete');
+      expect(payload['revision'], 2);
+      expect(
+        payload['source_at'],
+        DateTime(2026, 12, 16).toUtc().toIso8601String(),
+      );
+      expect(payload['health_source_at'], observed.toUtc().toIso8601String());
+      expect(payload['collection_state'], 'collecting');
+      expect(queued.pending, isTrue);
+      code = 200;
+      expect(await work(), isTrue);
+      final retried = (await repository.latestStatus(deployment))!;
+      expect(retried.payload, queued.payload);
+      expect(retried.pending, isFalse);
+      expect(statuses, [payload, payload]);
+      expect(
+        await repository.events(type: EventType.studyCompleted),
+        hasLength(1),
+      );
+      expect((await outbox.load(deployment))!.ready, isFalse);
+    },
+  );
+
+  test(
     'daily headless check preserves live task and is read-only on day 8',
     () async {
       await startLiveTask();
@@ -181,6 +331,45 @@ void main() {
         sensing.close();
         await worker.close();
       }
+    },
+  );
+
+  test(
+    'headless completion recovers a missing report with archive transport disabled and no key',
+    () async {
+      statuses.clear();
+      await complete(); // A previous worker stopped after durably completing.
+      await passwords.clear();
+      expect(
+        await runDailyStudyWork(
+          repository: repository,
+          pairingStore: pairing,
+          passphraseStore: passwords,
+          statusClient: StatusClient(
+            endpoint: endpoint,
+            allowInsecureLocalhost: true,
+          ),
+          archiveClient: null,
+          appVersion: '1.3.6',
+          now: () => DateTime(2026, 12, 17),
+        ),
+        isTrue,
+      );
+      expect(statuses.single['phase'], 'complete');
+      expect(
+        statuses.single['source_at'],
+        DateTime(2026, 12, 16).toUtc().toIso8601String(),
+      );
+      expect((statuses.single['permission_health'] as Map).values.toSet(), {
+        'unavailable',
+      });
+      expect(statuses.single['collection_state'], 'not_started');
+      expect(statuses.single, containsPair('health_source_at', null));
+      expect(
+        await repository.events(type: EventType.studyCompleted),
+        hasLength(1),
+      );
+      expect(await outbox.load(deployment), isNull);
     },
   );
 
@@ -692,15 +881,60 @@ class _FlushSensingService extends CountingSensingService {
   }
 }
 
+class _LiveSensing extends CountingSensingService {
+  _LiveSensing(this.repository, this.enrollment, this.leasePath);
+  final EncryptedSqliteRepository repository;
+  final Enrollment enrollment;
+  final String leasePath;
+  final releaseWrite = Completer<void>();
+  ResetFileLease? lease;
+  Future<void>? pending;
+  bool accepting = false;
+  @override
+  Future<void> start(Enrollment enrollment) async {
+    lease ??= ResetFileLease.acquire(leasePath);
+    accepting = true;
+  }
+
+  Future<void> acceptFinalMeasurement() => pending = (() async {
+    if (!accepting) return;
+    await releaseWrite.future;
+    await repository.append(
+      StudyEvent.create(
+        id: 'accepted-before-closure',
+        enrollment: enrollment,
+        type: EventType.screen,
+        sourceTime: SourceTimestamp.fromDateTime(
+          DateTime(2026, 12, 15, 23, 59),
+        ),
+        appVersion: '1.3.6',
+        payload: const {'state': 'locked'},
+      ),
+    );
+  })();
+  @override
+  Future<void> stop() async {
+    accepting = false;
+    await pending;
+    lease?.close();
+    lease = null;
+  }
+
+  @override
+  Future<void> dispose() => stop();
+}
+
 class CountingExporter implements StudyExporter {
   CountingExporter(this.delegate);
   final StudyExporter delegate;
   int calls = 0;
   bool fail = false;
+  void Function()? beforeCreate;
   String? lastPath;
   @override
   Future<String> createExport(snapshot, {required String password}) async {
     calls++;
+    beforeCreate?.call();
     if (fail) throw const FileSystemException('Synthetic full disk');
     return lastPath = await delegate.createExport(snapshot, password: password);
   }
