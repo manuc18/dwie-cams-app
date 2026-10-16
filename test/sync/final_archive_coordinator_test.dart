@@ -490,6 +490,52 @@ void main() {
     },
   );
   test(
+    'reset and future enrollment cannot display a prior deployment receipt without resume',
+    () async {
+      await complete();
+      final controller = AppController(
+        repository: repository,
+        sensingService: CountingSensingService(),
+        now: clockAt('2026-12-16T08:00:00+05:30'),
+        newId: sequentialIds(),
+        appVersion: '1.3.6',
+        finalArchive: coordinator(),
+      );
+      try {
+        await controller.initializeCore();
+        await controller.refreshFinalArchive();
+        expect(controller.finalArchiveState, FinalArchiveState.received);
+        final acknowledged = (await outbox.load(deployment))!;
+        final originalBytes = await acknowledged.file.readAsBytes();
+        expect(acknowledged.receivedAt, isNotNull);
+
+        await controller.archiveAndReset();
+        expect(controller.enrollment, isNull);
+        expect(controller.finalArchiveState, FinalArchiveState.notComplete);
+        await controller.enroll(
+          participantId: 'DWIE-P002',
+          labDate: DateTime(2027, 1, 8),
+          protocolVersion: '1.4',
+        );
+        expect(controller.enrollment!.deploymentId, isNot(deployment));
+        expect(controller.finalArchiveState, FinalArchiveState.notComplete);
+        await controller.refreshPermissions();
+        await controller.completeSetup();
+        expect(controller.setupComplete, isTrue);
+        expect(controller.finalArchiveState, FinalArchiveState.notComplete);
+        expect(
+          (await outbox.load(deployment))!.receivedAt,
+          acknowledged.receivedAt,
+        );
+        expect(await acknowledged.file.readAsBytes(), originalBytes);
+        expect(await outbox.load(controller.enrollment!.deploymentId), isNull);
+        expect(bodies, hasLength(1));
+      } finally {
+        await controller.shutdown();
+      }
+    },
+  );
+  test(
     'worker closes day 15, uploads archive and leaves foreground database usable',
     () async {
       final worker = await openStatusWorkerRepository(

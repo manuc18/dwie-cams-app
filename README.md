@@ -11,7 +11,7 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.6+10 adds synthetic-only remote status, durable final encrypted archive transfer and neutral participant upload states. It preserves the 1.3.5 questionnaire fixes and the existing assessment/export formats. Production transfer and physical-device qualification remain gated.
+- Version 1.3.6+11 adds synthetic-only remote status, durable final encrypted archive transfer and neutral participant upload states, including deployment isolation after reset and re-enrollment. It preserves the 1.3.5 questionnaire fixes and the existing assessment/export formats. Production transfer and physical-device qualification remain gated.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
@@ -516,6 +516,6 @@ and use a supervised researcher-browser upload of a locally verified manual
 export; the participant app cannot authorize or
 silently regenerate a replacement. See the platform's `docs/archive-operations.md`.
 
-Candidate 1.3.6+10 still requires Samsung/non-Samsung restart/reboot, background
+Candidate 1.3.6+11 still requires Samsung/non-Samsung restart/reboot, background
 work, low-storage and sensing teardown checks, macOS/Windows browser qualification,
 live private object-store/restore rehearsal and all institutional governance gates.

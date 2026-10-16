@@ -71,7 +71,7 @@ aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 ```
 
 For this release, the package must be `org.dwie.research.dwie_cams_app`, the
-candidate version must be `1.3.6` (code `10`), and the label must be `DWIE Study`.
+candidate version must be `1.3.6` (code `11`), and the label must be `DWIE Study`.
 This candidate keeps production transfer disabled and requires the current
 device and institutional release gates before participant distribution.
 

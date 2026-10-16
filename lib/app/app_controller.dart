@@ -175,6 +175,9 @@ final class AppController extends ChangeNotifier {
         deploymentId: _newId(),
         enrolledAt: timestamp.utcTimestamp,
       );
+      finalArchiveState = finalArchive?.client == null
+          ? FinalArchiveState.notEnabled
+          : FinalArchiveState.notComplete;
       protocol = const StudyProtocolConfig.phase1();
       await _repository.saveEnrollment(enrollment!, protocol);
       await _createEngine();
@@ -411,6 +414,9 @@ final class AppController extends ChangeNotifier {
         syncResult = SyncResult.notPaired;
         lastArchivePath = archivePath;
         enrollment = null;
+        finalArchiveState = finalArchive?.client == null
+            ? FinalArchiveState.notEnabled
+            : FinalArchiveState.notComplete;
         engine = null;
         setupComplete = false;
         collectionHealth = const CollectionHealth(
