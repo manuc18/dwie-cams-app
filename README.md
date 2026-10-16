@@ -390,7 +390,7 @@ CAMS brings a beacon plugin transitively, but Bluetooth and beacon sensing are i
 
 ### Reminders after a phone restart
 
-The manifest intentionally omits boot-completed access. Ask the participant to open the app once after every reboot so reminders and sensing intent are reconstructed.
+The manifest permits boot-completed handling for deferred status WorkManager jobs. That worker does not restart sensing or reconstruct reminders. Ask the participant to open the app once after every reboot so reminders and sensing intent are reconstructed. Actual reboot behavior remains a device release check.
 
 ### The app says collection needs attention
 
@@ -398,12 +398,95 @@ Assessments and saved responses remain available. Open **Status** and use **Revi
 
 ## Known deployment constraints
 
-- No server upload exists in Phase 1; researchers export encrypted `.dwie` files locally.
+- Full study-record upload is not implemented; researchers export encrypted `.dwie` files locally. Minimized remote status exists only for explicitly configured synthetic builds; default participant builds make no remote status requests.
 - Physical-device CAMS lifecycle and OEM background behavior must be validated before study deployment.
 - `QUERY_ALL_PACKAGES` is restricted by Google Play policy. Phase 1 should use controlled sideloading or an approved internal distribution route unless a separate Play policy review authorizes publication.
 - Firebase upload requires an authorized Firebase account, the registered Firebase App ID, and a tester-group alias; local release building does not.
 - Some transitive CAMS plugins currently emit a Kotlin Gradle compatibility warning with newer Flutter versions and will need dependency upgrades before that warning becomes an error.
 
-## Future server integration
+## Remote status monitoring: synthetic only
 
-When CAWS credentials become available, add a dedicated upload service beside the existing export service. Upload only a successfully verified `.dwie` artifact, keep retry and audit state as append-only events, and avoid providing CAMS with a raw measurement endpoint. This preserves the tested data-minimization boundary and avoids embedding long-lived server credentials in the participant application.
+The separate `dwie-research-platform` repository provides researcher OIDC/MFA
+sign-in, supervised pairing, minimized status and the 15-day dashboard. Its
+`docs/operations.md` is the operator runbook and release checklist. The API
+currently accepts only `DWIE_MODE=synthetic`; `NODE_ENV=production` does not enable
+real-participant use. No institutional production sign-off is recorded here.
+
+Do not configure remote upload for real participants until the institution has
+recorded host/storage region, consent and protocol wording, retention/deletion
+(including backups), approved IdP/MFA/allowlist, operational ownership and a
+successful backup restore. A later reviewed production release must explicitly
+enable approved use. The monitoring milestone does not enable final `.dwie`
+archive upload, download or browser viewing; full records still remain local.
+
+Both build settings are required for synthetic sync:
+
+```sh
+flutter build apk --debug \
+  --dart-define=DWIE_SYNTHETIC_SYNC=true \
+  --dart-define=DWIE_SYNC_ENDPOINT=https://synthetic.example.invalid
+```
+
+The URL above is a placeholder, not a service. Use only an approved synthetic
+HTTPS test endpoint. Loopback HTTP is accepted only for synthetic local tests;
+an Android phone's localhost refers to that phone (a controlled `adb reverse`
+test setup is needed to reach a host listener). Build flags contain no secrets.
+Keep `DWIE_SYNC_ENDPOINT` unset and `DWIE_SYNTHETIC_SYNC` absent/false in default
+participant builds. A saved pairing does not activate sync without configured
+clients. Startup, resume and the headless worker all retain this boundary.
+
+For supervised testing, create a fabricated unique `DWIE-P###` record and lab
+date in the service, enroll a fresh test phone with the same values, then enter
+the ten-minute single-use code in the local researcher area. Pairing keeps the
+phone's deployment UUID and saves only its scoped upload token in Android secure
+storage. Never place researcher credentials, passphrases, names, or contact
+details in the APK/service. Keep any real identity register separate. Preserve
+the existing local export-passphrase recovery process.
+
+Status contains task completion/due/missed flags, study day, collection and
+permission summaries, revision and timestamps, never answers, scores, trials or
+raw sensing. `Received` acknowledges only the last minimized status. A daily
+worker can resend the last observation without refreshing sensing health.
+`source_at` is phone observation, `received_at` is a revision's server receipt,
+and `last_seen_at` is accepted server contact. Silence does not mean missed:
+the dashboard reports unknown/unreported tasks and a 48-hour contact warning
+during the active protocol. Its active date boundaries are disclosed UTC
+approximations. Explicit collection/permission trouble also needs attention.
+
+Only the enrollment's creating researcher can revoke the device token and
+pending codes; existing remote status and local records remain. An invalid or
+revoked token shows `needs attention`, retains queued status and requires
+supervised action. Re-pair the same UUID/ID/date after revocation; a replacement
+UUID requires a new unique enrollment in this release. Do not erase local data
+to solve pairing/sync errors. Pending status blocks archive/reset until receipt.
+Use local encrypted manual export if full records need recovery.
+
+Before a real cohort, validate the exact candidate APK on both Samsung and
+non-Samsung phones: offline/reconnect, process death/reboot, daily WorkManager,
+Keystore persistence, native lock release after Android engine teardown,
+foreground sensing while a worker opens/closes storage, permission recovery,
+all assessments, and local export. A prior isolated emulator rehearsal hit a
+transitive `dchs_flutter_beacon` teardown error (`lateinit channel`); reliable
+Android worker/reboot behavior remains unverified. Local automated tests and an
+APK build do not replace those device checks. Default builds preserve local
+collection while the remote release gate stays closed.
+
+Regression commands:
+
+```sh
+flutter test --no-pub test/app/app_controller_startup_test.dart
+flutter test --no-pub
+flutter analyze
+flutter build apk --debug --target-platform android-arm64
+flutter devices
+```
+
+The startup regression uses an encrypted SQLite repository, saved synthetic
+pairing, real local HTTP receiver, foreground startup/resume and headless worker.
+It checks zero requests with default/missing endpoint/disabled synthetic settings,
+and successful receipt with an explicitly enabled synthetic endpoint. Native
+Android secure storage, scheduler and physical devices remain separate gates.
+
+Final archive transfer is a separate follow-on plan. It must upload only a
+verified encrypted `.dwie` artifact, verify ciphertext acknowledgment, retain
+local data and retry/audit history, and preserve the existing export format.
