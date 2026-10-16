@@ -16,12 +16,17 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
     required this.databasePath,
     required SecretKey databaseKey,
     String Function()? timestampToken,
+    this.singleInstance = true,
   }) : _databaseFactory = databaseFactory,
        _databaseKey = databaseKey,
        _timestampToken = timestampToken ?? _defaultTimestampToken;
 
   final DatabaseFactory _databaseFactory;
   final String databasePath;
+
+  /// Headless runtimes must own a separate native connection so their close
+  /// cannot invalidate a foreground repository using the same database path.
+  final bool singleInstance;
   final SecretKey _databaseKey;
   final String Function() _timestampToken;
   final AesGcm _cipher = AesGcm.with256bits();
@@ -45,6 +50,7 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
       databasePath,
       options: OpenDatabaseOptions(
         version: 2,
+        singleInstance: singleInstance,
         onCreate: (Database database, int version) async {
           await database.execute('''
             CREATE TABLE metadata (

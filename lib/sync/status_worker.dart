@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -49,12 +50,11 @@ void statusCallbackDispatcher() {
       if (!await file.exists()) return true;
       final key = await store.readDatabaseKey();
       if (key == null) return false;
-      repository = EncryptedSqliteRepository(
-        databaseFactory: databaseFactory,
-        databasePath: file.path,
-        databaseKey: key,
+      repository = await openStatusWorkerRepository(
+        factory: databaseFactory,
+        file: file,
+        key: key,
       );
-      await repository.initialize();
       final result = await runStatusWork(
         repository: repository,
         pairingStore: pairing,
@@ -69,6 +69,21 @@ void statusCallbackDispatcher() {
       await repository?.close();
     }
   });
+}
+
+Future<EncryptedSqliteRepository> openStatusWorkerRepository({
+  required DatabaseFactory factory,
+  required File file,
+  required SecretKey key,
+}) async {
+  final repository = EncryptedSqliteRepository(
+    databaseFactory: factory,
+    databasePath: file.path,
+    databaseKey: key,
+    singleInstance: false,
+  );
+  await repository.initialize();
+  return repository;
 }
 
 /// Contact with the last observed document, including after acknowledgment.

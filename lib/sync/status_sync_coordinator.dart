@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../sensing/sensing_service.dart';
 import '../storage/study_repository.dart';
 import 'pairing_store.dart';
@@ -32,6 +34,7 @@ final class StatusSyncCoordinator {
   final CollectionHealth Function() health;
   final Map<PermissionKind, PermissionState> Function() permissions;
   Future<SyncResult>? _flushing;
+  bool _flushRequested = false;
 
   Future<void> refreshAndQueue() async {
     if (client == null) return;
@@ -59,29 +62,58 @@ final class StatusSyncCoordinator {
     );
   }
 
-  Future<SyncResult> flushPending() =>
-      _flushing ??= _flush().whenComplete(() => _flushing = null);
-  Future<SyncResult> _flush() async {
+  Future<SyncResult> flushPending() {
+    _flushRequested = true;
+    final active = _flushing;
+    if (active != null) return active;
+    final completion = Completer<SyncResult>();
+    _flushing = completion.future;
+    unawaited(_completeFlush(completion));
+    return completion.future;
+  }
+
+  Future<void> _completeFlush(Completer<SyncResult> completion) async {
+    while (true) {
+      _flushRequested = false;
+      final result = await _drain();
+      // Cover requests arriving as the final database read completes, as well
+      // as updates observed by the successful-PUT drain below. A failed PUT
+      // always ends this attempt; it must wait for a later external retry.
+      if (_flushRequested &&
+          (result == SyncResult.received || result == SyncResult.notPaired)) {
+        continue;
+      }
+      // Clear ownership and complete without another await, so a new caller
+      // cannot join a finished attempt whose final pending check is stale.
+      _flushing = null;
+      completion.complete(result);
+      return;
+    }
+  }
+
+  Future<SyncResult> _drain() async {
     if (client == null) return SyncResult.notEnabled;
     try {
-      final pairing = await pairingStore.load();
-      if (pairing == null) return SyncResult.notPaired;
-      if (pairing.endpoint != client!.endpoint ||
-          (await repository.loadEnrollment())?.deploymentId !=
-              pairing.deploymentId) {
-        return SyncResult.needsAttention;
+      while (true) {
+        final pairing = await pairingStore.load();
+        if (pairing == null) return SyncResult.notPaired;
+        if (pairing.endpoint != client!.endpoint ||
+            (await repository.loadEnrollment())?.deploymentId !=
+                pairing.deploymentId) {
+          return SyncResult.needsAttention;
+        }
+        final pending = await outbox.latestStatus(pairing.deploymentId);
+        if (pending == null) return SyncResult.notPaired;
+        if (!pending.pending) return SyncResult.received;
+        final ack = await client!.put(pairing, pending);
+        await outbox.acknowledgeStatus(
+          pairing.deploymentId,
+          ack.revision,
+          ack.receivedAt,
+        );
+        // Whether the CAS matched or a newer row won the race, read the durable
+        // latest status again. Only successful requests reach this continuation.
       }
-      final pending = await outbox.latestStatus(pairing.deploymentId);
-      if (pending == null) return SyncResult.notPaired;
-      if (!pending.pending) return SyncResult.received;
-      final ack = await client!.put(pairing, pending);
-      return await outbox.acknowledgeStatus(
-            pairing.deploymentId,
-            ack.revision,
-            ack.receivedAt,
-          )
-          ? SyncResult.received
-          : SyncResult.pending;
     } on StatusUploadException catch (error) {
       return error.retryable ? SyncResult.pending : SyncResult.needsAttention;
     } on Object {

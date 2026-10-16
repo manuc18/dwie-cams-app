@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -25,6 +26,8 @@ void main() {
   late Uri endpoint;
   var responseCode = 200;
   int? ackRevision;
+  Completer<void>? firstRequestReceived;
+  Completer<void>? firstResponseGate;
   final requests = <Map<String, dynamic>>[];
   const deployment = '123e4567-e89b-42d3-a456-426614174000';
   final key = SecretKey(List.filled(32, 7));
@@ -50,6 +53,8 @@ void main() {
   setUp(() async {
     responseCode = 200;
     ackRevision = null;
+    firstRequestReceived = null;
+    firstResponseGate = null;
     requests.clear();
     directory = await Directory.systemTemp.createTemp('dwie-sync-');
     repository = openRepository();
@@ -74,6 +79,10 @@ void main() {
           jsonDecode(await utf8.decoder.bind(request).join())
               as Map<String, dynamic>;
       requests.add(body);
+      if (body['revision'] == 1 && firstResponseGate != null) {
+        firstRequestReceived!.complete();
+        await firstResponseGate!.future;
+      }
       request.response.statusCode = responseCode;
       request.response.write(
         jsonEncode({
@@ -155,6 +164,81 @@ void main() {
             as Map<String, dynamic>)['app_version'],
         '1.3.6',
       );
+    },
+  );
+  test('worker teardown preserves foreground reads and event writes', () async {
+    await sync.refreshAndQueue();
+    final worker = await openStatusWorkerRepository(
+      factory: databaseFactoryFfi,
+      file: File('${directory.path}/study.db'),
+      key: key,
+    );
+    expect(
+      await runStatusWork(
+        repository: worker,
+        pairingStore: pairing,
+        client: sync.client,
+      ),
+      SyncResult.received,
+    );
+    await worker.close();
+    final enrollment = (await repository.loadEnrollment())!;
+    await repository.append(
+      StudyEvent.create(
+        id: 'after-worker-close',
+        enrollment: enrollment,
+        type: EventType.screen,
+        sourceTime: SourceTimestamp.parse('2026-12-01T08:00:00+05:30'),
+        appVersion: '1.3.6',
+        payload: const {'state': 'unlocked'},
+      ),
+    );
+    expect((await repository.events()).single.id, 'after-worker-close');
+    expect((await repository.latestStatus(deployment))!.pending, isFalse);
+    final recreated = await openStatusWorkerRepository(
+      factory: databaseFactoryFfi,
+      file: File('${directory.path}/study.db'),
+      key: key,
+    );
+    expect((await recreated.events()).single.id, 'after-worker-close');
+    await recreated.close();
+    await sync.refreshAndQueue();
+    expect((await repository.latestStatus(deployment))!.revision, 2);
+  });
+  test(
+    'active PUT drains newer queued status without another lifecycle trigger',
+    () async {
+      firstRequestReceived = Completer<void>();
+      firstResponseGate = Completer<void>();
+      await sync.refreshAndQueue();
+      final initialFlush = sync.flushPending();
+      await firstRequestReceived!.future;
+      await sync.refreshAndQueue();
+      final joinedFlush = sync.flushPending();
+      firstResponseGate!.complete();
+      expect(await initialFlush, SyncResult.received);
+      expect(await joinedFlush, SyncResult.received);
+      expect(requests.map((request) => request['revision']), [1, 2]);
+      expect((await repository.latestStatus(deployment))!.pending, isFalse);
+    },
+  );
+  test(
+    'failed active PUT stops draining and retains newest pending status',
+    () async {
+      firstRequestReceived = Completer<void>();
+      firstResponseGate = Completer<void>();
+      responseCode = 503;
+      await sync.refreshAndQueue();
+      final initialFlush = sync.flushPending();
+      await firstRequestReceived!.future;
+      await sync.refreshAndQueue();
+      final joinedFlush = sync.flushPending();
+      firstResponseGate!.complete();
+      expect(await initialFlush, SyncResult.pending);
+      expect(await joinedFlush, SyncResult.pending);
+      expect(requests.map((request) => request['revision']), [1]);
+      expect((await repository.latestStatus(deployment))!.revision, 2);
+      expect((await repository.latestStatus(deployment))!.pending, isTrue);
     },
   );
   test('stale acknowledgment cannot clear a newer revision', () async {
