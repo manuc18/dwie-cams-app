@@ -77,7 +77,11 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
   }
 
   Future<void> _loadPassphraseState() async {
-    final hasPassphrase = (await widget.exportPassphraseStore.load()) != null;
+    final hasPassphrase =
+        (await widget.exportPassphraseStore.loadForDeployment(
+          widget.controller.enrollment!.deploymentId,
+        )) !=
+        null;
     if (mounted) setState(() => _hasPassphrase = hasPassphrase);
   }
 
@@ -136,7 +140,7 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
             Text(
               _hasPassphrase == true
                   ? 'Study export passphrase configured'
-                  : 'Set the study-wide passphrase once before the first export.',
+                  : 'Set a distinct strong passphrase for this participant during supervised enrollment. Record it under the study ID in the institution-approved password manager and confirm researcher recovery before handing over the phone.',
             ),
             if (_hasPassphrase == true)
               TextButton(
@@ -289,7 +293,9 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
   }
 
   Future<void> _createOrConfigureExport() async {
-    final passphrase = await widget.exportPassphraseStore.load();
+    final passphrase = await widget.exportPassphraseStore.loadForDeployment(
+      widget.controller.enrollment!.deploymentId,
+    );
     if (passphrase == null) {
       await _showPassphraseDialog(replacing: false);
       return;
@@ -340,7 +346,7 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
                 Text(
                   replacing
                       ? 'New exports will use this passphrase. Existing files keep their original passphrase.'
-                      : 'Set this once for the DWIE study and back it up in the approved institutional password manager.',
+                      : 'Use a distinct strong passphrase for this participant. Back it up under the study ID in the approved institutional password manager and confirm recovery before handing over this phone.',
                 ),
                 TextField(
                   key: const Key('export-password'),
@@ -389,7 +395,10 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
                       }
                       setDialogState(() => busy = true);
                       try {
-                        await widget.exportPassphraseStore.save(password.text);
+                        await widget.exportPassphraseStore.saveForDeployment(
+                          widget.controller.enrollment!.deploymentId,
+                          password.text,
+                        );
                         if (mounted) setState(() => _hasPassphrase = true);
                         if (dialogContext.mounted) Navigator.pop(dialogContext);
                       } on Object catch (caught) {

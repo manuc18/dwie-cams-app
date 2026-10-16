@@ -7,6 +7,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:uuid/uuid.dart';
 
 import '../app/app_runtime.dart';
 import '../storage/encrypted_sqlite_repository.dart';
@@ -14,6 +15,13 @@ import '../storage/secure_key_store.dart';
 import 'pairing_store.dart';
 import 'status_client.dart';
 import 'status_sync_coordinator.dart';
+import '../export/study_export_service.dart';
+import '../storage/export_passphrase_store.dart';
+import '../study/study_engine.dart';
+import '../study/study_models.dart';
+import 'final_archive_client.dart';
+import 'final_archive_coordinator.dart';
+import 'final_archive_outbox.dart';
 
 const dailyStatusTask = 'dwie.status.daily.v1';
 
@@ -60,15 +68,63 @@ void statusCallbackDispatcher() {
         pairingStore: pairing,
         client: client,
       );
+      final archiveResult = await runFinalArchiveWork(
+        repository: repository,
+        pairingStore: pairing,
+        passphraseStore: SecureExportPassphraseStore(store),
+        client: createConfiguredFinalArchiveClient(),
+        appVersion: await loadRuntimeAppVersion(),
+      );
       // Only transient failure requests WorkManager backoff. Authentication or
       // contract failures retain the row for researcher action/next daily run.
-      return result != SyncResult.pending;
+      return result != SyncResult.pending &&
+          archiveResult != FinalArchiveState.pending;
     } on Object {
       return false;
     } finally {
       await repository?.close();
     }
   });
+}
+
+/// A separate repository handle belongs to the headless runtime. Closing it
+/// cannot invalidate the foreground handle; it never starts sensing or keys.
+Future<FinalArchiveState> runFinalArchiveWork({
+  required EncryptedSqliteRepository repository,
+  required PairingStore pairingStore,
+  required ExportPassphraseStore passphraseStore,
+  required FinalArchiveClient? client,
+  StudyExporter? exporter,
+  required String appVersion,
+  DateTime Function()? now,
+}) async {
+  if (client == null) return FinalArchiveState.notEnabled;
+  final clock = now ?? DateTime.now;
+  final enrollment = await repository.loadEnrollment();
+  final protocol = await repository.loadProtocol();
+  if (enrollment == null || protocol == null) {
+    return FinalArchiveState.notComplete;
+  }
+  final engine = StudyEngine(
+    enrollment: enrollment,
+    protocol: protocol,
+    repository: repository,
+    now: () => SourceTimestamp.fromDateTime(clock()),
+    newId: const Uuid().v4,
+    appVersion: appVersion,
+  );
+  await engine.initialize();
+  final archive = FinalArchiveCoordinator(
+    repository: repository,
+    outbox: FinalArchiveOutbox.forDatabase(repository.databasePath),
+    pairingStore: pairingStore,
+    passphraseStore: passphraseStore,
+    exporter: exporter,
+    client: client,
+    now: clock,
+  );
+  final result = await archive.prepareIfComplete();
+  return result == FinalArchiveState.pending ? archive.uploadPending() : result;
 }
 
 Future<EncryptedSqliteRepository> openStatusWorkerRepository({

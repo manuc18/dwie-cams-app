@@ -4,6 +4,43 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'deployment bindings prevent reuse and preserve prior recovery keys',
+    () async {
+      final keys = MemorySecureKeyStore();
+      final store = SecureExportPassphraseStore(keys);
+      await store.save('legacy pilot recovery passphrase');
+      await store.saveForDeployment(
+        'deployment-one',
+        'participant one unique secret',
+      );
+      expect(await store.loadForDeployment('deployment-two'), isNull);
+      await expectLater(
+        store.saveForDeployment(
+          'deployment-two',
+          'participant one unique secret',
+        ),
+        throwsA(isA<InvalidStudyExportPassphraseException>()),
+      );
+      await store.saveForDeployment(
+        'deployment-two',
+        'participant two unique secret',
+      );
+      final reopened = SecureExportPassphraseStore(keys);
+      expect(
+        await reopened.loadForDeployment('deployment-one'),
+        'participant one unique secret',
+      );
+      expect(
+        await reopened.loadForDeployment('deployment-two'),
+        'participant two unique secret',
+      );
+      expect(await reopened.load(), 'legacy pilot recovery passphrase');
+      await reopened.clear();
+      expect(await reopened.loadForDeployment('deployment-one'), isNull);
+      expect(await reopened.loadForDeployment('deployment-two'), isNull);
+    },
+  );
+  test(
     'study export passphrase is saved and replaced in secure storage',
     () async {
       final keys = MemorySecureKeyStore();

@@ -21,6 +21,8 @@ import 'study/study_models.dart';
 import 'sync/pairing_store.dart';
 import 'sync/status_sync_coordinator.dart';
 import 'sync/status_worker.dart';
+import 'sync/final_archive_coordinator.dart';
+import 'sync/final_archive_outbox.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +49,7 @@ Future<AppRuntime> buildAppRuntime() async {
     androidBridge: bridge,
     appVersion: appVersion,
     newId: ids.v4,
+    sensingLeasePath: '${databaseFile.path}.sensing.lock',
   );
   final controller = AppController(
     repository: repository,
@@ -67,6 +70,14 @@ Future<AppRuntime> buildAppRuntime() async {
     health: () => controller.collectionHealth,
     permissions: () => controller.permissions,
   );
+  final passphrases = SecureExportPassphraseStore(secureKeys);
+  controller.finalArchive = FinalArchiveCoordinator(
+    repository: repository,
+    outbox: FinalArchiveOutbox.forDatabase(databaseFile.path),
+    pairingStore: PairingStore(secureKeys),
+    passphraseStore: passphrases,
+    client: createConfiguredFinalArchiveClient(),
+  );
   try {
     await registerDailyStatusWork();
   } on Object {
@@ -76,7 +87,7 @@ Future<AppRuntime> buildAppRuntime() async {
   return initializeAppRuntime(
     controller: controller,
     researcherAuthenticator: ResearcherAuthenticator(store: secureKeys),
-    exportPassphraseStore: SecureExportPassphraseStore(secureKeys),
+    exportPassphraseStore: passphrases,
     exportService: StudyExportService(
       exportDirectory: Directory(path.join(documents.path, 'exports')),
     ),

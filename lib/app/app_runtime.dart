@@ -8,6 +8,7 @@ import '../storage/secure_key_store.dart';
 import '../sync/pairing_client.dart';
 import '../sync/pairing_store.dart';
 import '../sync/status_client.dart';
+import '../sync/final_archive_client.dart';
 import 'app_controller.dart';
 
 typedef AppRuntimeLoader = Future<AppRuntime> Function();
@@ -37,6 +38,17 @@ StatusClient? createConfiguredStatusClient({
 }) {
   if (!syntheticEnabled || endpoint.isEmpty) return null;
   return StatusClient(
+    endpoint: Uri.parse(endpoint),
+    allowInsecureLocalhost: true,
+  );
+}
+
+FinalArchiveClient? createConfiguredFinalArchiveClient({
+  String endpoint = const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
+  bool syntheticEnabled = const bool.fromEnvironment('DWIE_SYNTHETIC_SYNC'),
+}) {
+  if (!syntheticEnabled || endpoint.isEmpty) return null;
+  return FinalArchiveClient(
     endpoint: Uri.parse(endpoint),
     allowInsecureLocalhost: true,
   );

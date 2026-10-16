@@ -14,6 +14,8 @@ import '../study/study_schedule.dart';
 import '../study/task_schedule.dart';
 import '../study/vas_f_instrument.dart';
 import '../sync/status_sync_coordinator.dart';
+import '../sync/final_archive_coordinator.dart';
+import '../sync/final_archive_outbox.dart';
 
 final class AppController extends ChangeNotifier {
   AppController({
@@ -24,6 +26,7 @@ final class AppController extends ChangeNotifier {
     required this.appVersion,
     EmaNotificationService? notificationService,
     this.statusSync,
+    this.finalArchive,
   }) : _repository = repository,
        _sensingService = sensingService,
        _now = now,
@@ -37,6 +40,9 @@ final class AppController extends ChangeNotifier {
   final EmaNotificationService? _notificationService;
   final String appVersion;
   StatusSyncCoordinator? statusSync;
+  FinalArchiveCoordinator? finalArchive;
+  FinalArchiveState finalArchiveState = FinalArchiveState.notEnabled;
+  Future<void>? _archiveQueue;
   SyncResult syncResult = SyncResult.notEnabled;
   Future<void>? _syncQueue;
   bool _resetting = false;
@@ -114,8 +120,10 @@ final class AppController extends ChangeNotifier {
   Future<void> initializeBackgroundServices() async {
     await _refreshPermissionsSafely();
     await retryCollection();
+    if (engine?.snapshot.isComplete == true) await _sensingService.stop();
     await _synchronizeNotificationsSafely();
     await refreshStatusSync();
+    unawaited(refreshFinalArchive());
   }
 
   Future<void> retryCollection() =>
@@ -375,6 +383,7 @@ final class AppController extends ChangeNotifier {
     }
     await _synchronizeNotificationsSafely();
     await refreshStatusSync();
+    unawaited(refreshFinalArchive());
     notifyListeners();
   }
 
@@ -382,8 +391,19 @@ final class AppController extends ChangeNotifier {
     late String archivePath;
     _resetting = true;
     await _syncQueue;
+    await _archiveQueue;
     try {
       await _runBusy(() async {
+        final archive = finalArchive;
+        if (archive != null) {
+          final state = await archive.prepareIfComplete();
+          if (state != FinalArchiveState.notEnabled &&
+              state != FinalArchiveState.notComplete &&
+              state != FinalArchiveState.received) {
+            throw const PendingFinalArchiveException();
+          }
+          await archive.outbox.ensureNoPending();
+        }
         await statusSync?.outbox.ensureNoPendingStatus();
         await _sensingService.stop();
         archivePath = await _repository.archiveAndReset();
@@ -523,6 +543,7 @@ final class AppController extends ChangeNotifier {
   Future<void> shutdown() async {
     _shuttingDown = true;
     await _syncQueue;
+    await _archiveQueue;
     await statusSync?.flushPending();
     await _healthSubscription?.cancel();
     await _sensingService.dispose();
@@ -556,6 +577,25 @@ final class AppController extends ChangeNotifier {
       }
     });
     return _syncQueue!;
+  }
+
+  /// Coalesce foreground requests; expensive export and bounded transfer run
+  /// outside task interaction while reset/shutdown await the active attempt.
+  Future<void> refreshFinalArchive() {
+    final archive = finalArchive;
+    if (archive == null || _resetting || _shuttingDown) {
+      return Future<void>.value();
+    }
+    return _archiveQueue ??= (() async {
+      final prepared = await archive.prepareIfComplete();
+      final result = prepared == FinalArchiveState.pending
+          ? await archive.uploadPending()
+          : prepared;
+      if (!_resetting && !_shuttingDown) {
+        finalArchiveState = result;
+        notifyListeners();
+      }
+    })().whenComplete(() => _archiveQueue = null);
   }
 
   @override

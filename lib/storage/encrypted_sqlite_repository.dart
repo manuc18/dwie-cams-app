@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import '../study/study_models.dart';
 import '../sync/status_outbox.dart';
 import '../sync/status_v1.dart';
+import '../sync/final_archive_outbox.dart';
 import 'study_repository.dart';
 import 'reset_file_lease.dart';
 
@@ -151,6 +152,7 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
   }
 
   Future<String> _archiveWhileOwned() async {
+    await FinalArchiveOutbox.forDatabase(databasePath).ensureNoPending();
     // Renaming only the main file is safe for our default DELETE journal mode,
     // not WAL (which can keep committed records in a separate -wal file).
     final journal = (await _db.rawQuery(
