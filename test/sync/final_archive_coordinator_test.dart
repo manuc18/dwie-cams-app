@@ -133,6 +133,147 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  Future<void> startLiveTask() => repository.append(
+    StudyEvent.create(
+      id: 'live-task',
+      enrollment: enrollment,
+      type: EventType.taskStarted,
+      sourceTime: SourceTimestamp.fromDateTime(DateTime(2026, 12, 8, 8)),
+      appVersion: '1.3.6',
+      payload: const {
+        'attempt_id': 'live',
+        'task_kind': 'pvt',
+        'plan_id': 'day-8-morning',
+      },
+    ),
+  );
+
+  test(
+    'daily headless check preserves live task and is read-only on day 8',
+    () async {
+      await startLiveTask();
+      final worker = await openStatusWorkerRepository(
+        factory: databaseFactoryFfi,
+        file: File(repository.databasePath),
+        key: key,
+      );
+      final sensing = ResetFileLease.acquire(outbox.sensingLeasePath);
+      try {
+        expect(
+          await runFinalArchiveWork(
+            repository: worker,
+            pairingStore: pairing,
+            passphraseStore: passwords,
+            client: coordinator().client,
+            exporter: exporter,
+            appVersion: '1.3.6',
+            now: () => DateTime(2026, 12, 8, 8),
+          ),
+          FinalArchiveState.notComplete,
+        );
+        expect(await repository.events(type: EventType.taskAborted), isEmpty);
+        expect((await repository.events()).map((event) => event.id), [
+          'live-task',
+        ]);
+        expect(exporter.calls, 0);
+        expect(await outbox.load(deployment), isNull);
+      } finally {
+        sensing.close();
+        await worker.close();
+      }
+    },
+  );
+
+  test(
+    'headless finalization never writes while another owner is resetting',
+    () async {
+      await startLiveTask();
+      final worker = await openStatusWorkerRepository(
+        factory: databaseFactoryFfi,
+        file: File(repository.databasePath),
+        key: key,
+      );
+      final reset = outbox.acquire();
+      try {
+        expect(
+          await runFinalArchiveWork(
+            repository: worker,
+            pairingStore: pairing,
+            passphraseStore: passwords,
+            client: coordinator().client,
+            exporter: exporter,
+            appVersion: '1.3.6',
+            now: () => DateTime(2026, 12, 16),
+          ),
+          FinalArchiveState.pending,
+        );
+        expect((await repository.events()).map((event) => event.id), [
+          'live-task',
+        ]);
+        expect(await outbox.load(deployment), isNull);
+        expect(exporter.calls, 0);
+      } finally {
+        reset.close();
+        await worker.close();
+      }
+    },
+  );
+
+  test(
+    'headless due completion preserves attempts without restart recovery',
+    () async {
+      await startLiveTask();
+      expect(
+        await runFinalArchiveWork(
+          repository: repository,
+          pairingStore: pairing,
+          passphraseStore: passwords,
+          client: coordinator().client,
+          exporter: exporter,
+          appVersion: '1.3.6',
+          now: () => DateTime(2026, 12, 16),
+        ),
+        FinalArchiveState.received,
+      );
+      expect(await repository.events(type: EventType.taskAborted), isEmpty);
+      expect(
+        await repository.events(type: EventType.clockContextChanged),
+        isEmpty,
+      );
+      expect(
+        await repository.events(type: EventType.studyCompleted),
+        hasLength(1),
+      );
+      expect((await repository.events()).first.id, 'live-task');
+    },
+  );
+
+  test(
+    'active enrollment without a final outbox can reset during collection',
+    () async {
+      final archive = coordinator(now: DateTime(2026, 12, 8, 8));
+      final controller = AppController(
+        repository: repository,
+        sensingService: CountingSensingService(),
+        now: clockAt('2026-12-08T08:00:00+05:30'),
+        newId: sequentialIds(),
+        appVersion: '1.3.6',
+        finalArchive: archive,
+      );
+      await controller.initializeCore();
+      final sensing = ResetFileLease.acquire(outbox.sensingLeasePath);
+      try {
+        expect(await outbox.load(deployment), isNull);
+        await controller.archiveAndReset();
+        expect(await repository.loadEnrollment(), isNull);
+        expect(controller.enrollment, isNull);
+      } finally {
+        sensing.close();
+        controller.dispose();
+      }
+    },
+  );
+
   test(
     'requires completion event and closed day 15 before creating ciphertext',
     () async {

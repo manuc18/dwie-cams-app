@@ -100,20 +100,6 @@ Future<FinalArchiveState> runFinalArchiveWork({
 }) async {
   if (client == null) return FinalArchiveState.notEnabled;
   final clock = now ?? DateTime.now;
-  final enrollment = await repository.loadEnrollment();
-  final protocol = await repository.loadProtocol();
-  if (enrollment == null || protocol == null) {
-    return FinalArchiveState.notComplete;
-  }
-  final engine = StudyEngine(
-    enrollment: enrollment,
-    protocol: protocol,
-    repository: repository,
-    now: () => SourceTimestamp.fromDateTime(clock()),
-    newId: const Uuid().v4,
-    appVersion: appVersion,
-  );
-  await engine.initialize();
   final archive = FinalArchiveCoordinator(
     repository: repository,
     outbox: FinalArchiveOutbox.forDatabase(repository.databasePath),
@@ -122,9 +108,28 @@ Future<FinalArchiveState> runFinalArchiveWork({
     exporter: exporter,
     client: client,
     now: clock,
+    finalizeIfDue: (snapshot) async {
+      final engine = StudyEngine(
+        enrollment: snapshot.enrollment!,
+        protocol: snapshot.protocol!,
+        repository: repository,
+        now: () => SourceTimestamp.fromDateTime(clock()),
+        newId: const Uuid().v4,
+        appVersion: appVersion,
+      );
+      await engine.initializeForFinalArchive();
+    },
   );
   final result = await archive.prepareIfComplete();
-  return result == FinalArchiveState.pending ? archive.uploadPending() : result;
+  if (result != FinalArchiveState.pending) {
+    return result;
+  }
+  final uploaded = await archive.uploadPending();
+  // Sensing/reset contention can defer finalization before an intent exists.
+  // Keep that due attempt pending so WorkManager retries after ownership clears.
+  return uploaded == FinalArchiveState.notComplete
+      ? FinalArchiveState.pending
+      : uploaded;
 }
 
 Future<EncryptedSqliteRepository> openStatusWorkerRepository({

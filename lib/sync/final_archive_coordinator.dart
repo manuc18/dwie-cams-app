@@ -25,6 +25,7 @@ final class FinalArchiveCoordinator {
     required this.pairingStore,
     required this.passphraseStore,
     this.exporter,
+    this.finalizeIfDue,
     required this.client,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
@@ -33,6 +34,10 @@ final class FinalArchiveCoordinator {
   final PairingStore pairingStore;
   final ExportPassphraseStore passphraseStore;
   final StudyExporter? exporter;
+
+  /// Used only by headless work, after day closure and while both leases are
+  /// owned. Finalization and durable outbox intent share reset ownership.
+  final Future<void> Function(RepositorySnapshot snapshot)? finalizeIfDue;
   final FinalArchiveClient? client;
   final DateTime Function() now;
 
@@ -41,29 +46,44 @@ final class FinalArchiveCoordinator {
     try {
       final lease = outbox.acquire();
       try {
+        var snapshot = await repository.snapshot();
+        final enrollment = snapshot.enrollment;
+        final protocol = snapshot.protocol;
+        if (enrollment == null ||
+            protocol == null ||
+            StudySchedule(enrollment, protocol).phaseAt(now()) !=
+                StudyPhase.complete) {
+          return FinalArchiveState.notComplete;
+        }
+        final completed = snapshot.events.any(
+          (event) =>
+              event.type == EventType.studyCompleted &&
+              event.deploymentId == enrollment.deploymentId,
+        );
+        if (!completed && finalizeIfDue == null) {
+          return FinalArchiveState.notComplete;
+        }
+        final pairing = await pairingStore.load();
+        if (pairing == null ||
+            pairing.endpoint != client!.endpoint ||
+            pairing.deploymentId != enrollment.deploymentId) {
+          return FinalArchiveState.needsAttention;
+        }
         // A live collector owns this OS lease through its final mapper drain.
         // Headless work defers immediately; process death releases stale owners.
         final sensingLease = outbox.acquireIdleSensing();
         try {
-          final snapshot = await repository.snapshot();
-          final enrollment = snapshot.enrollment;
-          final protocol = snapshot.protocol;
-          if (enrollment == null ||
-              protocol == null ||
-              StudySchedule(enrollment, protocol).phaseAt(now()) !=
-                  StudyPhase.complete ||
+          if (!completed) {
+            await finalizeIfDue!(snapshot);
+            snapshot = await repository.snapshot();
+          }
+          if (snapshot.enrollment?.deploymentId != enrollment.deploymentId ||
               !snapshot.events.any(
                 (e) =>
                     e.type == EventType.studyCompleted &&
                     e.deploymentId == enrollment.deploymentId,
               )) {
             return FinalArchiveState.notComplete;
-          }
-          final pairing = await pairingStore.load();
-          if (pairing == null ||
-              pairing.endpoint != client!.endpoint ||
-              pairing.deploymentId != enrollment.deploymentId) {
-            return FinalArchiveState.needsAttention;
           }
           final existing = await outbox.load(enrollment.deploymentId);
           if (existing != null && existing.endpoint != pairing.endpoint) {
