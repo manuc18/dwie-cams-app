@@ -8,8 +8,10 @@ import 'package:ffi/ffi.dart';
 /// Unlike Dart File.lock's process-scoped POSIX locks, flock belongs to the
 /// open file description and excludes independent handles in the same process.
 /// Keep the sidecar inode permanently: unlinking it would split ownership.
-final class ResetFileLease {
-  ResetFileLease._(this._stream);
+final class ResetFileLease implements Finalizable {
+  ResetFileLease._(Pointer<Void> stream) : _stream = stream {
+    _finalizer.attach(this, stream, detach: this);
+  }
 
   static final _libc = DynamicLibrary.process();
   static final _open = _libc
@@ -26,11 +28,13 @@ final class ResetFileLease {
       .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
         'flock',
       );
-  static final _close = _libc
-      .lookupFunction<
-        Int32 Function(Pointer<Void>),
-        int Function(Pointer<Void>)
-      >('fclose');
+  static final _closeAddress = _libc
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>('fclose');
+  static final _close = _closeAddress.asFunction<int Function(Pointer<Void>)>();
+  // On the bounded Android/macOS C ABIs the FILE* argument is identical;
+  // finalization simply ignores fclose's integer return value. This is a native
+  // libc address, not a Dart trampoline, so it is valid during group shutdown.
+  static final _finalizer = NativeFinalizer(_closeAddress.cast());
 
   Pointer<Void>? _stream;
 
@@ -60,13 +64,21 @@ final class ResetFileLease {
         'Reset ownership is unavailable; retry after the active reset.',
       );
     }
-    return ResetFileLease._(stream);
+    try {
+      return ResetFileLease._(stream);
+    } on Object {
+      _close(stream);
+      rethrow;
+    }
   }
 
-  /// Called in reset's finally block. OS process exit also releases ownership.
+  /// Timely cleanup; native finalization covers abrupt isolate-group shutdown,
+  /// and OS process exit covers termination without VM finalization.
   void close() {
     final stream = _stream;
+    if (stream == null) return;
     _stream = null;
-    if (stream != null) _close(stream);
+    _finalizer.detach(this);
+    _close(stream);
   }
 }
