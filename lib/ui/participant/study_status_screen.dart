@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../sensing/sensing_service.dart';
+import '../../study/study_models.dart';
+import '../../study/task_schedule.dart';
+import '../../sync/status_sync_coordinator.dart';
 import '../setup/permission_setup_screen.dart';
 
 final class StudyStatusScreen extends StatelessWidget {
@@ -81,12 +84,49 @@ final class StudyStatusScreen extends StatelessWidget {
             ),
           ),
         ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(switch (controller.currentPhase!) {
+                  StudyPhase.preStudy => 'Your study has not started yet',
+                  StudyPhase.complete => 'Your study period has ended',
+                  _ => 'Day ${schedule.ordinalDayAt(controller.today)} of 15',
+                }, style: Theme.of(context).textTheme.titleMedium),
+                if (controller.currentPhase != StudyPhase.preStudy &&
+                    controller.currentPhase != StudyPhase.complete) ...<Widget>[
+                  const SizedBox(height: 8),
+                  for (final period in EmaPeriod.values)
+                    Text(_completionText(controller, period)),
+                  if (controller.currentPhase == StudyPhase.lab)
+                    Text(
+                      controller.snapshot!.labEnded
+                          ? 'Lab visit: completed'
+                          : 'Lab visit: not completed',
+                    ),
+                ],
+                const SizedBox(height: 8),
+                const Text('Completion is based on tasks saved on this phone.'),
+              ],
+            ),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.sync_outlined),
+            title: Text(_syncTitle(controller.syncResult)),
+            subtitle: Text(_syncBody(controller.syncResult)),
+          ),
+        ),
         const Card(
           child: ListTile(
             leading: Icon(Icons.lock_outline),
             title: Text('Stored securely'),
             subtitle: Text(
-              'Study records are encrypted and remain on this phone until researcher export.',
+              'Full study records remain on this phone, encrypted, until researcher export. '
+              'Status sync shares task completion and collection health only.',
             ),
           ),
         ),
@@ -94,6 +134,37 @@ final class StudyStatusScreen extends StatelessWidget {
     );
   }
 }
+
+String _completionText(AppController controller, EmaPeriod period) {
+  final progress = controller.currentBatteryProgress(period);
+  final label = period == EmaPeriod.morning ? 'Morning' : 'Evening';
+  if (progress.tasks.isEmpty) return '$label: no tasks scheduled';
+  final completed = progress.tasks
+      .where((task) => task.state == BatteryTaskState.completed)
+      .length;
+  return '$label: $completed of ${progress.tasks.length} tasks completed';
+}
+
+String _syncTitle(SyncResult result) => switch (result) {
+  SyncResult.notEnabled => 'Status sync is not enabled',
+  SyncResult.notPaired => 'Status sync is not paired',
+  SyncResult.pending => 'Status sync pending',
+  SyncResult.received => 'Status received',
+  SyncResult.needsAttention => 'Status sync needs attention',
+};
+
+String _syncBody(SyncResult result) => switch (result) {
+  SyncResult.notEnabled =>
+    'Your study tasks continue to be saved on this phone.',
+  SyncResult.notPaired =>
+    'Ask your researcher about supervised status pairing.',
+  SyncResult.pending =>
+    'Saved status is waiting for confirmation. It will retry when a connection is available.',
+  SyncResult.received =>
+    'The server confirmed receipt of the last synced status.',
+  SyncResult.needsAttention =>
+    'Your saved study records are safe. Ask your researcher to check status sync.',
+};
 
 enum _RecoveryAction {
   reviewSetup('Review setup'),
