@@ -10,6 +10,7 @@ import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/sync/pairing_store.dart';
 import 'package:dwie_cams_app/sync/status_client.dart';
 import 'package:dwie_cams_app/sync/status_outbox.dart';
+import 'package:dwie_cams_app/sync/status_projector.dart';
 import 'package:dwie_cams_app/sync/status_sync_coordinator.dart';
 import 'package:dwie_cams_app/sync/status_worker.dart';
 import 'package:dwie_cams_app/app/app_controller.dart';
@@ -205,6 +206,163 @@ void main() {
     await sync.refreshAndQueue();
     expect((await repository.latestStatus(deployment))!.revision, 2);
   });
+  Future<EncryptedSqliteRepository> gatedRepository(_GateKey gate) =>
+      openStatusWorkerRepository(
+        factory: databaseFactoryFfi,
+        file: File('${directory.path}/study.db'),
+        key: gate,
+      );
+  Future<void> queue(EncryptedSqliteRepository target) => target.queueStatus(
+    deployment,
+    (revision, snapshot) => projectStatus(
+      snapshot,
+      DateTime(2026, 12, 1, 8),
+      const CollectionHealth(state: CollectionHealthState.collecting),
+      const {},
+      revision,
+      appVersion: '1.3.6',
+    ),
+  );
+  for (final operation in ['acknowledgment', 'projection', 'pending guard']) {
+    test('foreground event persists during $operation crypto', () async {
+      await sync.refreshAndQueue();
+      if (operation == 'pending guard') await sync.flushPending();
+      final enrollment = (await repository.loadEnrollment())!;
+      final gate = _GateKey(key)..pauseAfter = 0;
+      final worker = await gatedRepository(gate);
+      final Future<Object?> pending = switch (operation) {
+        'acknowledgment' => worker.acknowledgeStatus(
+          deployment,
+          1,
+          DateTime.utc(2026, 12, 1),
+        ),
+        'projection' => queue(worker).then((_) => null),
+        _ => worker.ensureNoPendingStatus().then((_) => null),
+      };
+      await gate.entered.future;
+      Object? appendError;
+      try {
+        await repository.append(
+          StudyEvent.create(
+            id: 'overlap-event',
+            enrollment: enrollment,
+            type: EventType.screen,
+            sourceTime: SourceTimestamp.parse('2026-12-01T08:00:00+05:30'),
+            appVersion: '1.3.6',
+            payload: const {'state': 'unlocked'},
+          ),
+        );
+      } catch (error) {
+        appendError = error;
+      } finally {
+        gate.release.complete();
+      }
+      await pending;
+      await worker.close();
+      expect(appendError, isNull);
+      expect((await repository.events()).single.id, 'overlap-event');
+    });
+  }
+  test(
+    'independent overlapping queues preserve increasing revisions',
+    () async {
+      await sync.refreshAndQueue();
+      final gate = _GateKey(key)..pauseAfter = 0;
+      final other = await gatedRepository(gate);
+      final pending = queue(other);
+      await gate.entered.future;
+      Object? queueError;
+      try {
+        await queue(repository);
+      } catch (error) {
+        queueError = error;
+      } finally {
+        gate.release.complete();
+      }
+      await pending;
+      await other.close();
+      expect(queueError, isNull);
+      expect((await repository.latestStatus(deployment))!.revision, 3);
+    },
+  );
+  test(
+    'reset reservation refuses a queue racing its decrypted guard',
+    () async {
+      await sync.refreshAndQueue();
+      await sync.flushPending();
+      // Skip the initial precheck and enrollment read; pause the final guard.
+      final gate = _GateKey(key)..pauseAfter = 2;
+      final resetting = await gatedRepository(gate);
+      final reset = resetting.archiveAndReset();
+      final rejected = expectLater(
+        reset,
+        throwsA(isA<PendingStatusException>()),
+      );
+      await gate.entered.future;
+      Object? queueError;
+      try {
+        await queue(repository);
+      } catch (error) {
+        queueError = error;
+      } finally {
+        gate.release.complete();
+      }
+      await rejected;
+      await resetting.close();
+      expect(queueError, isNull);
+      expect((await repository.latestStatus(deployment))!.revision, 2);
+      expect((await repository.latestStatus(deployment))!.pending, isTrue);
+      expect((await repository.loadEnrollment())!.deploymentId, deployment);
+    },
+  );
+  test(
+    'reset winning against a prepared queue prevents an orphan pending row',
+    () async {
+      await sync.refreshAndQueue();
+      await sync.flushPending();
+      final gate = _GateKey(key)..pauseAfter = 0;
+      final preparing = await gatedRepository(gate);
+      final pending = queue(preparing);
+      final rejected = expectLater(pending, throwsStateError);
+      await gate.entered.future;
+      late String archivedPath;
+      try {
+        archivedPath = await repository.archiveAndReset();
+      } finally {
+        gate.release.complete();
+      }
+      await rejected;
+      expect((await preparing.latestStatus(deployment))!.pending, isFalse);
+      await preparing.close();
+      expect(File(archivedPath).existsSync(), isTrue);
+      expect(await repository.loadEnrollment(), isNull);
+      expect(await repository.latestStatus(deployment), isNull);
+    },
+  );
+  test(
+    'acknowledgment cannot overwrite a revision queued during crypto',
+    () async {
+      await sync.refreshAndQueue();
+      final gate = _GateKey(key)..pauseAfter = 0;
+      final worker = await gatedRepository(gate);
+      final acknowledgment = worker.acknowledgeStatus(
+        deployment,
+        1,
+        DateTime.utc(2026, 12, 1),
+      );
+      await gate.entered.future;
+      try {
+        await queue(repository);
+      } finally {
+        gate.release.complete();
+      }
+      expect(await acknowledgment, isFalse);
+      await worker.close();
+      final latest = (await repository.latestStatus(deployment))!;
+      expect(latest.revision, 2);
+      expect(latest.pending, isTrue);
+    },
+  );
   test(
     'active PUT drains newer queued status without another lifecycle trigger',
     () async {
@@ -427,4 +585,26 @@ void main() {
       await controller.shutdown();
     },
   );
+}
+
+// Gate real AES key extraction to deterministically overlap independent handles.
+class _GateKey extends SecretKey {
+  _GateKey(this.delegate) : super.constructor();
+  final SecretKey delegate;
+  int? pauseAfter;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  @override
+  Future<SecretKeyData> extract() async {
+    if (pauseAfter case final remaining?) {
+      if (remaining == 0) {
+        pauseAfter = null;
+        entered.complete();
+        await release.future;
+      } else {
+        pauseAfter = remaining - 1;
+      }
+    }
+    return delegate.extract();
+  }
 }
