@@ -3,6 +3,7 @@ import 'package:dwie_cams_app/sensing/sensing_service.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/sync/status_sync_coordinator.dart';
+import 'package:dwie_cams_app/sync/final_archive_coordinator.dart';
 import 'package:dwie_cams_app/ui/participant/study_status_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +103,10 @@ void main() {
       await open(tester, controller);
       await tester.scrollUntilVisible(find.text(entry.value), 200);
       expect(find.text(entry.value), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('Full study records remain on this phone'),
+        200,
+      );
       expect(
         find.textContaining('Full study records remain on this phone'),
         findsOneWidget,
@@ -119,4 +124,43 @@ void main() {
     expect(find.text('Evening: 0 of 1 tasks completed'), findsOneWidget);
     expect(find.text('Lab visit: not completed'), findsOneWidget);
   });
+
+  for (final entry in <FinalArchiveState, String>{
+    FinalArchiveState.notEnabled: 'Final upload is not enabled',
+    FinalArchiveState.notComplete: 'Final upload waits for study completion',
+    FinalArchiveState.pending: 'Final upload pending',
+    FinalArchiveState.received: 'Final upload received',
+    FinalArchiveState.needsAttention: 'Final upload needs attention',
+  }.entries) {
+    testWidgets(
+      'final upload ${entry.key.name} stays neutral and keeps local records',
+      (tester) async {
+        final controller = await fixture(day: 16);
+        controller.finalArchiveState = entry.key;
+        await open(tester, controller);
+        await tester.scrollUntilVisible(find.text(entry.value), 200);
+        expect(find.text(entry.value), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Full study records remain on this phone'),
+          200,
+        );
+        final text = tester
+            .widgetList<Text>(find.byType(Text))
+            .map((w) => w.data ?? '')
+            .join(' ');
+        expect(text, contains('Full study records remain on this phone'));
+        for (final forbidden in [
+          '9876',
+          '4321',
+          'secret response',
+          'score',
+          'fatigue',
+          'burnout',
+          'until researcher export',
+        ]) {
+          expect(text.toLowerCase(), isNot(contains(forbidden)));
+        }
+      },
+    );
+  }
 }

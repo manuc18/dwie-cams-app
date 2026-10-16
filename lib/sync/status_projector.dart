@@ -15,7 +15,7 @@ StatusV1 projectStatus(
   int revision, {
   String appVersion = const String.fromEnvironment(
     'FLUTTER_BUILD_NAME',
-    defaultValue: '1.3.5',
+    defaultValue: '1.3.6',
   ),
 }) {
   final enrollment = snapshot.enrollment;

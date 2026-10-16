@@ -244,7 +244,7 @@ String _dayMessage(StudyPhase phase) => switch (phase) {
   StudyPhase.followUp =>
     'Thank you for continuing through the follow-up period.',
   StudyPhase.complete =>
-    'Thank you. Your study team can now export the study record.',
+    'Thank you. Your study period has ended. Check Status for transfer confirmation.',
 };
 
 String _periodName(EmaPeriod period) =>

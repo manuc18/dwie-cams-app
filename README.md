@@ -11,11 +11,11 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.5+9 fixes Lab Day PSS-10 and VAS-F navigation, keeps Back/Continue controls visible, and gives both questionnaires consistent slider response controls. It preserves the 1.3.4 Flanker protocol and existing participant data.
+- Version 1.3.6+10 adds synthetic-only remote status, durable final encrypted archive transfer and neutral participant upload states. It preserves the 1.3.5 questionnaire fixes and the existing assessment/export formats. Production transfer and physical-device qualification remain gated.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
-See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest broader device-validation record, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable cognitive-task parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. The signed APK is built at `build/app/outputs/flutter-apk/DWIE-Study-1.3.5+9.apk` and is not committed to Git.
+See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest broader device-validation record, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable cognitive-task parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. Candidate APKs are built at `build/app/outputs/flutter-apk/app-release.apk` and are not committed to Git. Building does not qualify a candidate for participant distribution.
 
 ## Phase 1 capabilities
 
@@ -32,7 +32,7 @@ See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest b
 - Screen state, 15-minute broad app-use category intervals, cumulative steps, battery, charging, connectivity, and collection-health measurements.
 - Local reminders and recovery after the app process restarts.
 - Researcher PIN gate with five-attempt lockout.
-- A one-time study-wide export passphrase held in Android secure storage after researcher-PIN authorization.
+- A distinct per-participant export passphrase bound to the deployment in Android secure storage after researcher-PIN authorization, with recovery recorded in the institution-approved password manager.
 - Password-encrypted `.dwie` transfer files with checksum verification and a bundled reader that extracts analysis-ready CSV and NDJSON.
 - Archive-before-reset behavior that preserves the encrypted database.
 
@@ -398,7 +398,7 @@ Assessments and saved responses remain available. Open **Status** and use **Revi
 
 ## Known deployment constraints
 
-- Full study-record upload is not implemented; researchers export encrypted `.dwie` files locally. Minimized remote status exists only for explicitly configured synthetic builds; default participant builds make no remote status requests.
+- Minimized status and final encrypted archive transfer are implemented for explicitly configured synthetic builds. Default participant builds make no remote requests. Local manual `.dwie` export remains a recovery path.
 - Physical-device CAMS lifecycle and OEM background behavior must be validated before study deployment.
 - `QUERY_ALL_PACKAGES` is restricted by Google Play policy. Phase 1 should use controlled sideloading or an approved internal distribution route unless a separate Play policy review authorizes publication.
 - Firebase upload requires an authorized Firebase account, the registered Firebase App ID, and a tester-group alias; local release building does not.
@@ -416,8 +416,9 @@ Do not configure remote upload for real participants until the institution has
 recorded host/storage region, consent and protocol wording, retention/deletion
 (including backups), approved IdP/MFA/allowlist, operational ownership and a
 successful backup restore. A later reviewed production release must explicitly
-enable approved use. The monitoring milestone does not enable final `.dwie`
-archive upload, download or browser viewing; full records still remain local.
+enable approved use. Synthetic final `.dwie` upload, audited ciphertext download
+and browser-local viewing are implemented. Local records and archive copies are
+retained after receipt. The service never receives passphrases or readable tables.
 
 Both build settings are required for synthetic sync:
 
@@ -487,6 +488,34 @@ It checks zero requests with default/missing endpoint/disabled synthetic setting
 and successful receipt with an explicitly enabled synthetic endpoint. Native
 Android secure storage, scheduler and physical devices remain separate gates.
 
-Final archive transfer is a separate follow-on plan. It must upload only a
-verified encrypted `.dwie` artifact, verify ciphertext acknowledgment, retain
-local data and retry/audit history, and preserve the existing export format.
+## Final archive transfer and recovery: synthetic only
+
+After the day-15 window closes and the phone records study completion, the app
+creates one verified encrypted `.dwie` archive using its deployment-bound
+passphrase, queues an immutable copy, and retries the same bytes after connection
+loss, app restart or deferred work. A receipt must match deployment, digest and
+size before **Final upload received** appears. Status receipt alone never means
+the full archive arrived. No acknowledgment deletes local records or ciphertext.
+
+**Final upload pending** means server confirmation is still awaited. Open the app
+with a connection to retry; Android background timing is not guaranteed.
+**Final upload needs attention** means supervised recovery is needed, for example
+a missing key, storage problem, pairing failure or invalid receipt. Keep the app
+and records on the phone. Do not reset or uninstall to repair an upload: pending
+final transfer blocks reset to preserve recovery. Missing/lost keys never produce
+an empty archive. Manual researcher export remains available with the original
+deployment-bound passphrase; preserve any legacy recovery key.
+
+The dashboard shows pending until receipt, or needs attention 24 hours after the
+server first accepts a completion report. Phone source clocks and repeated stale
+status cannot restart this timer. Researchers can download ciphertext or open
+verified CSVs locally in the browser. Wrong keys or damaged archives reveal no
+partial tables. Recovery replacements require a fresh, short-lived researcher
+authorization bound to deployment/digest/size, preserve earlier versions and audit,
+and use a supervised researcher-browser upload of a locally verified manual
+export; the participant app cannot authorize or
+silently regenerate a replacement. See the platform's `docs/archive-operations.md`.
+
+Candidate 1.3.6+10 still requires Samsung/non-Samsung restart/reboot, background
+work, low-storage and sensing teardown checks, macOS/Windows browser qualification,
+live private object-store/restore rehearsal and all institutional governance gates.
