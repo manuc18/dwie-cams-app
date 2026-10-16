@@ -261,6 +261,7 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
                             code: code.text,
                             enrollment: enrollment,
                           );
+                          await widget.controller.refreshStatusSync();
                           if (mounted) setState(() => _pairing = state);
                           if (dialogContext.mounted) {
                             Navigator.pop(dialogContext);

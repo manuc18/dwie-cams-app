@@ -6,9 +6,11 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../study/study_models.dart';
+import '../sync/status_outbox.dart';
+import '../sync/status_v1.dart';
 import 'study_repository.dart';
 
-final class EncryptedSqliteRepository implements StudyRepository {
+final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
   EncryptedSqliteRepository({
     required DatabaseFactory databaseFactory,
     required this.databasePath,
@@ -42,7 +44,7 @@ final class EncryptedSqliteRepository implements StudyRepository {
     _database = await _databaseFactory.openDatabase(
       databasePath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (Database database, int version) async {
           await database.execute('''
             CREATE TABLE metadata (
@@ -60,6 +62,10 @@ final class EncryptedSqliteRepository implements StudyRepository {
               mac BLOB NOT NULL
             )
           ''');
+          await _createOutbox(database);
+        },
+        onUpgrade: (database, oldVersion, newVersion) async {
+          if (oldVersion < 2) await _createOutbox(database);
         },
       ),
     );
@@ -125,9 +131,9 @@ final class EncryptedSqliteRepository implements StudyRepository {
 
   @override
   Future<String> archiveAndReset() async {
+    await ensureNoPendingStatus();
     final enrollment = await loadEnrollment();
     final deploymentId = enrollment?.deploymentId ?? 'empty';
-    await close();
     final extension = path.extension(databasePath);
     final base = path.basenameWithoutExtension(databasePath);
     final safeDeployment = deploymentId.replaceAll(
@@ -141,12 +147,153 @@ final class EncryptedSqliteRepository implements StudyRepository {
     if (await File(archivePath).exists()) {
       throw StateError('Deployment archive already exists: $archivePath');
     }
-    if (await File(databasePath).exists()) {
-      await File(databasePath).rename(archivePath);
+    // Reserve reset in the same transaction as the guard. A headless writer
+    // already holding this database must not enqueue after this check.
+    await _db.transaction((txn) async {
+      await _checkPending(txn);
+      await txn.insert('status_control', {
+        'key': 'resetting',
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    });
+    await close();
+    try {
+      if (await File(databasePath).exists()) {
+        await File(databasePath).rename(archivePath);
+      }
+    } on Object {
+      await initialize();
+      await _db.delete('status_control');
+      rethrow;
     }
     await initialize();
     return archivePath;
   }
+
+  static Future<void> _createOutbox(Database database) async {
+    await database.execute('''CREATE TABLE status_outbox (
+      deployment_id TEXT PRIMARY KEY,
+      nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, mac BLOB NOT NULL
+    )''');
+    await database.execute(
+      'CREATE TABLE status_control (key TEXT PRIMARY KEY)',
+    );
+  }
+
+  @override
+  Future<PendingStatus?> latestStatus(String deploymentId) async {
+    final rows = await _db.query(
+      'status_outbox',
+      where: 'deployment_id = ?',
+      whereArgs: [deploymentId],
+    );
+    if (rows.isEmpty) return null;
+    final value = await _open(rows.single);
+    return PendingStatus(
+      deploymentId: deploymentId,
+      revision: value['revision']! as int,
+      payload: value['payload']! as String,
+      pending: value['pending']! as bool,
+      receivedAt: value['received_at'] == null
+          ? null
+          : DateTime.parse(value['received_at']! as String),
+    );
+  }
+
+  @override
+  Future<void> queueStatus(
+    String deploymentId,
+    StatusV1 Function(int, RepositorySnapshot) project,
+  ) => _db.transaction((txn) async {
+    if ((await txn.query('status_control')).isNotEmpty) {
+      throw StateError('Deployment is being archived.');
+    }
+    final rows = await txn.query(
+      'status_outbox',
+      where: 'deployment_id = ?',
+      whereArgs: [deploymentId],
+    );
+    final previous = rows.isEmpty ? null : await _open(rows.single);
+    final revision = (previous?['revision'] as int? ?? 0) + 1;
+    if (revision > 9007199254740991) {
+      throw StateError('Status revision exhausted.');
+    }
+    final metadata = await txn.query('metadata');
+    final values = <String, Map<String, Object?>>{};
+    for (final row in metadata) {
+      values[row['key']! as String] = await _open(row);
+    }
+    final enrollmentJson = values['enrollment'];
+    final protocolJson = values['protocol'];
+    final events = <StudyEvent>[];
+    for (final row in await txn.query('events', orderBy: 'rowid ASC')) {
+      events.add(StudyEvent.fromJson(await _open(row)));
+    }
+    final snapshot = RepositorySnapshot(
+      enrollment: enrollmentJson == null
+          ? null
+          : Enrollment.fromJson(enrollmentJson),
+      protocol: protocolJson == null
+          ? null
+          : StudyProtocolConfig.fromJson(protocolJson),
+      events: events,
+    );
+    if (snapshot.enrollment?.deploymentId != deploymentId) {
+      throw StateError('Outbox enrollment changed.');
+    }
+    final status = project(revision, snapshot);
+    if (status.deploymentId != deploymentId || status.revision != revision) {
+      throw StateError('Status does not match outbox identity.');
+    }
+    final sealed = await _seal({
+      'revision': revision,
+      'payload': _canonicalJson(status.toJson()),
+      'pending': true,
+      'received_at': previous?['received_at'],
+    });
+    await txn.insert('status_outbox', {
+      'deployment_id': deploymentId,
+      ...sealed,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  });
+
+  @override
+  Future<bool> acknowledgeStatus(
+    String deploymentId,
+    int revision,
+    DateTime receivedAt,
+  ) => _db.transaction((txn) async {
+    final rows = await txn.query(
+      'status_outbox',
+      where: 'deployment_id = ?',
+      whereArgs: [deploymentId],
+    );
+    if (rows.isEmpty) return false;
+    final value = await _open(rows.single);
+    if (value['revision'] != revision) return false;
+    final sealed = await _seal({
+      ...value,
+      'pending': false,
+      'received_at': receivedAt.toUtc().toIso8601String(),
+    });
+    await txn.update(
+      'status_outbox',
+      sealed,
+      where: 'deployment_id = ?',
+      whereArgs: [deploymentId],
+    );
+    return true;
+  });
+
+  Future<void> _checkPending(DatabaseExecutor database) async {
+    for (final row in await database.query('status_outbox')) {
+      if ((await _open(row))['pending'] == true) {
+        throw const PendingStatusException();
+      }
+    }
+  }
+
+  @override
+  Future<void> ensureNoPendingStatus() => _db.transaction(_checkPending);
 
   @override
   Future<void> close() async {

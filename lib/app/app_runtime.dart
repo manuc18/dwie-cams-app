@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../export/study_export_service.dart';
 import '../storage/export_passphrase_store.dart';
@@ -6,9 +7,13 @@ import '../storage/researcher_authenticator.dart';
 import '../storage/secure_key_store.dart';
 import '../sync/pairing_client.dart';
 import '../sync/pairing_store.dart';
+import '../sync/status_client.dart';
 import 'app_controller.dart';
 
 typedef AppRuntimeLoader = Future<AppRuntime> Function();
+
+Future<String> loadRuntimeAppVersion() async =>
+    (await PackageInfo.fromPlatform()).version;
 
 /// No endpoint is enabled by default; credentials arrive only via pairing.
 /// Until institutional release
@@ -23,6 +28,17 @@ PairingClient? createConfiguredPairingClient({
     endpoint: Uri.parse(endpoint),
     store: store ?? PairingStore(FlutterSecureKeyStore()),
     allowInsecureLocalhost: syntheticEnabled,
+  );
+}
+
+StatusClient? createConfiguredStatusClient({
+  String endpoint = const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
+  bool syntheticEnabled = const bool.fromEnvironment('DWIE_SYNTHETIC_SYNC'),
+}) {
+  if (!syntheticEnabled || endpoint.isEmpty) return null;
+  return StatusClient(
+    endpoint: Uri.parse(endpoint),
+    allowInsecureLocalhost: true,
   );
 }
 

@@ -13,6 +13,7 @@ import '../study/study_models.dart';
 import '../study/study_schedule.dart';
 import '../study/task_schedule.dart';
 import '../study/vas_f_instrument.dart';
+import '../sync/status_sync_coordinator.dart';
 
 final class AppController extends ChangeNotifier {
   AppController({
@@ -22,6 +23,7 @@ final class AppController extends ChangeNotifier {
     required IdProvider newId,
     required this.appVersion,
     EmaNotificationService? notificationService,
+    this.statusSync,
   }) : _repository = repository,
        _sensingService = sensingService,
        _now = now,
@@ -34,6 +36,11 @@ final class AppController extends ChangeNotifier {
   final IdProvider _newId;
   final EmaNotificationService? _notificationService;
   final String appVersion;
+  StatusSyncCoordinator? statusSync;
+  SyncResult syncResult = SyncResult.notEnabled;
+  Future<void>? _syncQueue;
+  bool _resetting = false;
+  bool _shuttingDown = false;
   StreamSubscription<CollectionHealth>? _healthSubscription;
   Future<void>? _collectionStart;
 
@@ -108,10 +115,13 @@ final class AppController extends ChangeNotifier {
     await _refreshPermissionsSafely();
     await retryCollection();
     await _synchronizeNotificationsSafely();
+    await refreshStatusSync();
   }
 
-  Future<void> retryCollection() => _collectionStart ??=
-      _startCollectionSafely().whenComplete(() => _collectionStart = null);
+  Future<void> retryCollection() =>
+      _collectionStart ??= _startCollectionSafely()
+          .then((_) => refreshStatusSync())
+          .whenComplete(() => _collectionStart = null);
 
   Future<void> _startCollectionSafely() async {
     final activeEnrollment = enrollment;
@@ -189,6 +199,7 @@ final class AppController extends ChangeNotifier {
   Future<void> refreshPermissions() async {
     permissions = await _sensingService.permissionStates();
     notifyListeners();
+    await refreshStatusSync();
   }
 
   Future<void> _refreshPermissionsSafely() async {
@@ -363,22 +374,32 @@ final class AppController extends ChangeNotifier {
       await _sensingService.stop();
     }
     await _synchronizeNotificationsSafely();
+    await refreshStatusSync();
     notifyListeners();
   }
 
   Future<String> archiveAndReset() async {
     late String archivePath;
-    await _runBusy(() async {
-      await _sensingService.stop();
-      archivePath = await _repository.archiveAndReset();
-      lastArchivePath = archivePath;
-      enrollment = null;
-      engine = null;
-      setupComplete = false;
-      collectionHealth = const CollectionHealth(
-        state: CollectionHealthState.notStarted,
-      );
-    });
+    _resetting = true;
+    await _syncQueue;
+    try {
+      await _runBusy(() async {
+        await statusSync?.outbox.ensureNoPendingStatus();
+        await _sensingService.stop();
+        archivePath = await _repository.archiveAndReset();
+        await statusSync?.pairingStore.clear();
+        syncResult = SyncResult.notPaired;
+        lastArchivePath = archivePath;
+        enrollment = null;
+        engine = null;
+        setupComplete = false;
+        collectionHealth = const CollectionHealth(
+          state: CollectionHealthState.notStarted,
+        );
+      });
+    } finally {
+      _resetting = false;
+    }
     return archivePath;
   }
 
@@ -426,6 +447,7 @@ final class AppController extends ChangeNotifier {
   }
 
   void _onCollectionHealth(CollectionHealth health) {
+    final previousState = collectionHealth.state;
     collectionHealth = health.state == CollectionHealthState.attentionNeeded
         ? CollectionHealth(
             state: health.state,
@@ -435,6 +457,7 @@ final class AppController extends ChangeNotifier {
           )
         : _healthWithPermissionGuidance(health);
     notifyListeners();
+    if (previousState != collectionHealth.state) unawaited(refreshStatusSync());
   }
 
   CollectionHealth _healthWithPermissionGuidance(CollectionHealth health) {
@@ -487,6 +510,7 @@ final class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       await operation();
+      await refreshStatusSync();
     } on Object catch (error) {
       errorMessage = error.toString();
       rethrow;
@@ -497,13 +521,46 @@ final class AppController extends ChangeNotifier {
   }
 
   Future<void> shutdown() async {
+    _shuttingDown = true;
+    await _syncQueue;
+    await statusSync?.flushPending();
     await _healthSubscription?.cancel();
     await _sensingService.dispose();
     await _repository.close();
   }
 
+  /// Wait only for durable local storage; the bounded HTTP attempt runs aside
+  /// from participant interactions. Serialize projections in foreground order.
+  Future<void> refreshStatusSync() {
+    final sync = statusSync;
+    if (sync == null || _resetting || _shuttingDown) {
+      return Future<void>.value();
+    }
+    _syncQueue = (_syncQueue ?? Future<void>.value()).then((_) async {
+      try {
+        await sync.refreshAndQueue();
+        if (!_resetting && !_shuttingDown) {
+          syncResult = sync.client == null
+              ? SyncResult.notEnabled
+              : SyncResult.pending;
+          unawaited(
+            sync.flushPending().then((result) {
+              if (_shuttingDown || _resetting) return;
+              syncResult = result;
+              notifyListeners();
+            }),
+          );
+        }
+      } on Object {
+        syncResult = SyncResult.needsAttention;
+      }
+    });
+    return _syncQueue!;
+  }
+
   @override
   void dispose() {
+    _shuttingDown = true;
     unawaited(_healthSubscription?.cancel());
     super.dispose();
   }

@@ -18,6 +18,9 @@ import 'storage/export_passphrase_store.dart';
 import 'storage/researcher_authenticator.dart';
 import 'storage/secure_key_store.dart';
 import 'study/study_models.dart';
+import 'sync/pairing_store.dart';
+import 'sync/status_sync_coordinator.dart';
+import 'sync/status_worker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,7 +28,7 @@ void main() {
 }
 
 Future<AppRuntime> buildAppRuntime() async {
-  const appVersion = '1.3.5';
+  final appVersion = await loadRuntimeAppVersion();
   final secureKeys = FlutterSecureKeyStore();
   final documents = await getApplicationDocumentsDirectory();
   final databaseFile = File(path.join(documents.path, 'dwie-study.db'));
@@ -55,6 +58,21 @@ Future<AppRuntime> buildAppRuntime() async {
       backend: FlutterStudyNotificationBackend(),
     ),
   );
+  controller.statusSync = StatusSyncCoordinator(
+    repository: repository,
+    outbox: repository,
+    pairingStore: PairingStore(secureKeys),
+    client: createConfiguredStatusClient(),
+    appVersion: appVersion,
+    health: () => controller.collectionHealth,
+    permissions: () => controller.permissions,
+  );
+  try {
+    await registerDailyStatusWork();
+  } on Object {
+    // A scheduler failure must not prevent local collection or enrollment.
+    controller.syncResult = SyncResult.needsAttention;
+  }
   return initializeAppRuntime(
     controller: controller,
     researcherAuthenticator: ResearcherAuthenticator(store: secureKeys),
