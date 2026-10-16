@@ -364,6 +364,130 @@ void main() {
     },
   );
   test(
+    'interrupted reset reservation recovers after repository recreation',
+    () async {
+      final enrollment = (await repository.loadEnrollment())!;
+      await repository.append(
+        StudyEvent.create(
+          id: 'preserved-before-reset',
+          enrollment: enrollment,
+          type: EventType.screen,
+          sourceTime: SourceTimestamp.parse('2026-12-01T08:00:00+05:30'),
+          appVersion: '1.3.6',
+          payload: const {'state': 'unlocked'},
+        ),
+      );
+      await sync.refreshAndQueue();
+      await sync.flushPending();
+      final raw = await databaseFactoryFfi.openDatabase(
+        '${directory.path}/study.db',
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      // Persist exactly the state left by death after reservation, before rename.
+      await raw.insert('status_control', {'key': 'resetting'});
+      await raw.close();
+      await repository.close();
+      repository = openRepository();
+      await repository.initialize();
+      final archivePath = await repository.archiveAndReset();
+      final archive = EncryptedSqliteRepository(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: archivePath,
+        databaseKey: key,
+        singleInstance: false,
+      );
+      await archive.initialize();
+      expect((await archive.loadEnrollment())!.deploymentId, deployment);
+      expect((await archive.events()).single.id, 'preserved-before-reset');
+      expect((await archive.latestStatus(deployment))!.pending, isFalse);
+      await archive.close();
+      expect(await repository.loadEnrollment(), isNull);
+      const nextDeployment = '123e4567-e89b-42d3-a456-426614174001';
+      await repository.saveEnrollment(
+        Enrollment(
+          participantId: 'DWIE-P002',
+          deploymentId: nextDeployment,
+          labDate: DateTime(2026, 12, 8),
+          protocolVersion: '1.0',
+          enrolledAt: DateTime.utc(2026, 12, 1),
+        ),
+        const StudyProtocolConfig.phase1(),
+      );
+      await repository.queueStatus(
+        nextDeployment,
+        (revision, snapshot) => projectStatus(
+          snapshot,
+          DateTime(2026, 12, 1, 8),
+          const CollectionHealth(state: CollectionHealthState.collecting),
+          const {},
+          revision,
+        ),
+      );
+      expect((await repository.latestStatus(nextDeployment))!.revision, 1);
+      expect((await repository.latestStatus(nextDeployment))!.pending, isTrue);
+    },
+  );
+  test(
+    'independent live resets cannot both own the archive operation',
+    () async {
+      await sync.refreshAndQueue();
+      await sync.flushPending();
+      final gate = _GateKey(key)..pauseAfter = 0;
+      final first = await gatedRepository(gate);
+      final firstResult = first.archiveAndReset().then<Object?>(
+        (value) => value,
+        onError: (Object error) => error,
+      );
+      await gate.entered.future;
+      Object? secondError;
+      try {
+        await repository.archiveAndReset();
+      } catch (error) {
+        secondError = error;
+      } finally {
+        gate.release.complete();
+      }
+      final result = await firstResult;
+      await first.close();
+      expect(secondError, isA<StateError>());
+      expect(result, isA<String>());
+      expect(File(result as String).existsSync(), isTrue);
+    },
+  );
+  test('reset refuses WAL without renaming or clearing its data', () async {
+    final raw = await databaseFactoryFfi.openDatabase(
+      '${directory.path}/study.db',
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    expect(
+      (await raw.rawQuery('PRAGMA journal_mode = WAL')).single.values.single,
+      'wal',
+    );
+    await expectLater(repository.archiveAndReset(), throwsStateError);
+    expect((await repository.loadEnrollment())!.deploymentId, deployment);
+    expect(await raw.query('status_control'), isEmpty);
+    await raw.close();
+  });
+  test('worker acknowledgment cannot mutate a reserved archive', () async {
+    await sync.refreshAndQueue();
+    await sync.flushPending();
+    final raw = await databaseFactoryFfi.openDatabase(
+      '${directory.path}/study.db',
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    await raw.insert('status_control', {'key': 'resetting'});
+    final before = await repository.latestStatus(deployment);
+    expect(
+      await repository.acknowledgeStatus(deployment, 1, DateTime.utc(2027)),
+      isFalse,
+    );
+    expect(
+      (await repository.latestStatus(deployment))!.receivedAt,
+      before!.receivedAt,
+    );
+    await raw.close();
+  });
+  test(
     'active PUT drains newer queued status without another lifecycle trigger',
     () async {
       firstRequestReceived = Completer<void>();

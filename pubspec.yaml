@@ -13,6 +13,7 @@ dependencies:
   carp_core: ^2.1.2
   carp_mobile_sensing: ^2.3.1
   cryptography: ^2.7.0
+  ffi: ^2.2.0
   flutter:
     sdk: flutter
   flutter_local_notifications: ^21.0.0

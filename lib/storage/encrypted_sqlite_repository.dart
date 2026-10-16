@@ -9,6 +9,7 @@ import '../study/study_models.dart';
 import '../sync/status_outbox.dart';
 import '../sync/status_v1.dart';
 import 'study_repository.dart';
+import 'reset_file_lease.dart';
 
 final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
   EncryptedSqliteRepository({
@@ -137,6 +138,27 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
 
   @override
   Future<String> archiveAndReset() async {
+    final lease = ResetFileLease.acquire('$databasePath.reset.lock');
+    try {
+      // A different repository may have completed a reset since this handle
+      // opened. Under exclusive ownership, reopen the current active path.
+      await close();
+      await initialize();
+      return await _archiveWhileOwned();
+    } finally {
+      lease.close();
+    }
+  }
+
+  Future<String> _archiveWhileOwned() async {
+    // Renaming only the main file is safe for our default DELETE journal mode,
+    // not WAL (which can keep committed records in a separate -wal file).
+    final journal = (await _db.rawQuery(
+      'PRAGMA journal_mode',
+    )).single.values.single;
+    if (journal != 'delete') {
+      throw StateError('Archive requires SQLite DELETE journal mode.');
+    }
     await ensureNoPendingStatus();
     final enrollment = await loadEnrollment();
     final deploymentId = enrollment?.deploymentId ?? 'empty';
@@ -317,7 +339,9 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
     final updated = await _db.update(
       'status_outbox',
       sealed,
-      where: 'deployment_id = ? AND nonce = ? AND ciphertext = ? AND mac = ?',
+      where:
+          'deployment_id = ? AND nonce = ? AND ciphertext = ? AND mac = ? '
+          'AND NOT EXISTS (SELECT 1 FROM status_control)',
       whereArgs: [deploymentId, row['nonce'], row['ciphertext'], row['mac']],
     );
     return updated == 1;
@@ -339,6 +363,15 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
     for (var attempt = 0; attempt < 16; attempt++) {
       final rows = await _db.query('status_outbox');
       await _checkPending(rows);
+      final control = await _db.query('status_control');
+      if (control.isNotEmpty) {
+        if (control.length == 1 && control.single['key'] == 'resetting') {
+          // The file lease excludes a live reset. This durable reservation is
+          // from an interrupted owner; queue and ack cannot mutate it.
+          return;
+        }
+        throw StateError('Unrecognized archive control state.');
+      }
       final args = <Object?>[];
       final unchanged = _sameRows('status_outbox', 'deployment_id', rows, args);
       final inserted = await _db.rawInsert('''
@@ -347,9 +380,6 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
           AND NOT EXISTS (SELECT 1 FROM status_control)
       ''', args);
       if (inserted > 0) return;
-      if ((await _db.query('status_control')).isNotEmpty) {
-        throw StateError('Deployment is already being archived.');
-      }
     }
     throw StateError('Status changed repeatedly while reserving reset.');
   }
