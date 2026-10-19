@@ -168,7 +168,7 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
             if (_pairingError != null) Text(_pairingError!),
             if (_pairingClient == null)
               const Text(
-                'Remote pairing is disabled in this build. Synthetic testing requires a configured study endpoint.',
+                'Remote pairing is disabled in this build. Ask your researcher for a study build with remote status sync.',
               )
             else ...<Widget>[
               Text(
@@ -180,7 +180,7 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Synthetic testing only. Verify the participant ID and lab date against the dashboard. '
+                'Verify the participant ID and lab date before pairing. After pairing, confirm the dashboard deployment ID matches this phone. '
                 'After revocation, issue a fresh code for this same phone. The researcher PIN is local only.',
               ),
               OutlinedButton.icon(
