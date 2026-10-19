@@ -134,6 +134,7 @@ Future<AppRuntime> _runtime() async {
     appVersion: '1.1.0',
   );
   await controller.initialize();
+  addTearDown(controller.dispose);
   final keys = MemorySecureKeyStore();
   return AppRuntime(
     controller: controller,

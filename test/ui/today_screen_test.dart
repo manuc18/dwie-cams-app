@@ -56,6 +56,7 @@ void main() {
     expect(find.text('EMA  ·  PVT'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Start tasks'), findsOneWidget);
     expect(find.text('Evening opens at 6:00 PM'), findsOneWidget);
+    fixture.controller.dispose();
   });
 
   testWidgets('navigates to participant status, data, and help pages', (
@@ -79,6 +80,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Help and troubleshooting'), findsOneWidget);
     expect(find.textContaining('participant ID'), findsOneWidget);
+    fixture.controller.dispose();
   });
 
   testWidgets('shows a researcher-gated lab flow only on Day zero', (
@@ -95,5 +97,6 @@ void main() {
     );
     expect(find.textContaining('PIN access is not configured'), findsOneWidget);
     expect(await fixture.repository.events(type: EventType.labEnded), isEmpty);
+    fixture.controller.dispose();
   });
 }

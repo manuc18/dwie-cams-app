@@ -64,6 +64,7 @@ void main() {
       find.byType(ParticipantHomeScreen),
       matchesGoldenFile('goldens/participant_today_360x640.png'),
     );
+    controller.dispose();
   });
 
   testWidgets('PVT-B controls fit a compact Android viewport', (

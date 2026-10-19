@@ -126,7 +126,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save passphrase'));
     await tester.pumpAndSettle();
 
-    expect(await passphraseStore.load(), 'correct horse battery staple');
+    expect(
+      await passphraseStore.loadForDeployment(enrollment.deploymentId),
+      'correct horse battery staple',
+    );
     expect(find.text('Study export passphrase configured'), findsOneWidget);
 
     await tester.ensureVisible(exportButton);
@@ -156,6 +159,7 @@ void main() {
     expect(find.textContaining('DWIE-P001'), findsWidgets);
     expect(find.textContaining('deployment-1'), findsWidgets);
     expect(find.byKey(const Key('reset-participant-id')), findsOneWidget);
+    controller.dispose();
   });
 }
 

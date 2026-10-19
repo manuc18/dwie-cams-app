@@ -7,9 +7,11 @@ import 'package:carp_mobile_sensing/carp_mobile_sensing.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../storage/study_repository.dart';
+import '../storage/reset_file_lease.dart';
 import '../study/study_models.dart';
 import 'android_study_bridge.dart';
 import 'sensing_service.dart';
+import 'sensing_write_drain.dart';
 
 /// Builds the local Phase 1 sensing protocol.
 ///
@@ -62,6 +64,7 @@ final class CamsSensingService implements SensingService {
     required AndroidStudyBridge androidBridge,
     required String appVersion,
     required SensingIdProvider newId,
+    this.sensingLeasePath,
   }) : _repository = repository,
        _androidBridge = androidBridge,
        _appVersion = appVersion,
@@ -71,12 +74,16 @@ final class CamsSensingService implements SensingService {
   final AndroidStudyBridge _androidBridge;
   final String _appVersion;
   final SensingIdProvider _newId;
+  final String? sensingLeasePath;
+  ResetFileLease? _sensingLease;
   late CamsMeasurementMapper _mapper;
   final SmartPhoneClientManager _client = SmartPhoneClientManager();
   final StreamController<CollectionHealth> _healthController =
       StreamController<CollectionHealth>.broadcast();
   StreamSubscription<Measurement>? _measurementSubscription;
   bool _started = false;
+  bool _accepting = false;
+  final _writes = SensingWriteDrain();
 
   @override
   Stream<CollectionHealth> get health => _healthController.stream;
@@ -131,6 +138,21 @@ final class CamsSensingService implements SensingService {
       await resume();
       return;
     }
+    final leasePath = sensingLeasePath;
+    if (leasePath != null) _sensingLease ??= ResetFileLease.acquire(leasePath);
+    try {
+      await _startCollection(enrollment);
+    } on Object {
+      await _measurementSubscription?.cancel();
+      _measurementSubscription = null;
+      await _writes.drain();
+      _sensingLease?.close();
+      _sensingLease = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _startCollection(Enrollment enrollment) async {
     SamplingPackageRegistry().register(AppsSamplingPackage());
     SamplingPackageRegistry().register(ConnectivitySamplingPackage());
     _mapper = CamsMeasurementMapper(
@@ -156,9 +178,11 @@ final class CamsSensingService implements SensingService {
       enrollment.deploymentId,
     );
     await _client.tryDeployment(study.studyDeploymentId, study.deviceRoleName);
+    _accepting = true;
     _measurementSubscription = _client.measurements.listen(
       (Measurement measurement) {
-        unawaited(_processMeasurement(measurement));
+        if (!_accepting) return;
+        unawaited(_writes.track(_processMeasurement(measurement)));
       },
       onError: (Object error, StackTrace stackTrace) {
         _healthController.add(
@@ -214,9 +238,13 @@ final class CamsSensingService implements SensingService {
 
   @override
   Future<void> stop() async {
+    _accepting = false;
     _client.pause();
     await _measurementSubscription?.cancel();
     _measurementSubscription = null;
+    await _writes.drain();
+    _sensingLease?.close();
+    _sensingLease = null;
     _started = false;
     _healthController.add(
       const CollectionHealth(state: CollectionHealthState.stopped),

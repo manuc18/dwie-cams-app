@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../sensing/sensing_service.dart';
+import '../../study/study_models.dart';
+import '../../study/task_schedule.dart';
+import '../../sync/status_sync_coordinator.dart';
+import '../../sync/final_archive_coordinator.dart';
 import '../setup/permission_setup_screen.dart';
 
 final class StudyStatusScreen extends StatelessWidget {
@@ -81,12 +85,57 @@ final class StudyStatusScreen extends StatelessWidget {
             ),
           ),
         ),
-        const Card(
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(switch (controller.currentPhase!) {
+                  StudyPhase.preStudy => 'Your study has not started yet',
+                  StudyPhase.complete => 'Your study period has ended',
+                  _ => 'Day ${schedule.ordinalDayAt(controller.today)} of 15',
+                }, style: Theme.of(context).textTheme.titleMedium),
+                if (controller.currentPhase != StudyPhase.preStudy &&
+                    controller.currentPhase != StudyPhase.complete) ...<Widget>[
+                  const SizedBox(height: 8),
+                  for (final period in EmaPeriod.values)
+                    Text(_completionText(controller, period)),
+                  if (controller.currentPhase == StudyPhase.lab)
+                    Text(
+                      controller.snapshot!.labEnded
+                          ? 'Lab visit: completed'
+                          : 'Lab visit: not completed',
+                    ),
+                ],
+                const SizedBox(height: 8),
+                const Text('Completion is based on tasks saved on this phone.'),
+              ],
+            ),
+          ),
+        ),
+        Card(
           child: ListTile(
-            leading: Icon(Icons.lock_outline),
-            title: Text('Stored securely'),
+            leading: const Icon(Icons.sync_outlined),
+            title: Text(_syncTitle(controller.syncResult)),
+            subtitle: Text(_syncBody(controller.syncResult)),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.upload_file_outlined),
+            title: Text(_archiveTitle(controller.finalArchiveState)),
+            subtitle: Text(_archiveBody(controller.finalArchiveState)),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.lock_outline),
+            title: const Text('Stored securely'),
             subtitle: Text(
-              'Study records are encrypted and remain on this phone until researcher export.',
+              'Full study records remain on this phone, encrypted, including after a confirmed final upload. '
+              'Status sync shares task completion and collection health only. '
+              '${controller.finalArchiveState == FinalArchiveState.notEnabled ? 'Ask your researcher about manual encrypted export.' : 'When enabled, the final encrypted archive is sent after the study ends.'}',
             ),
           ),
         ),
@@ -94,6 +143,58 @@ final class StudyStatusScreen extends StatelessWidget {
     );
   }
 }
+
+String _archiveTitle(FinalArchiveState state) => switch (state) {
+  FinalArchiveState.notEnabled => 'Final upload is not enabled',
+  FinalArchiveState.notComplete => 'Final upload waits for study completion',
+  FinalArchiveState.pending => 'Final upload pending',
+  FinalArchiveState.received => 'Final upload received',
+  FinalArchiveState.needsAttention => 'Final upload needs attention',
+};
+
+String _archiveBody(FinalArchiveState state) => switch (state) {
+  FinalArchiveState.notEnabled =>
+    'Your study records stay on this phone. Ask your researcher about manual encrypted export.',
+  FinalArchiveState.notComplete =>
+    'The encrypted final archive is prepared after the last study day closes.',
+  FinalArchiveState.pending =>
+    'The encrypted archive is waiting for server confirmation. Open the app with a connection to retry.',
+  FinalArchiveState.received =>
+    'The server confirmed receipt of the encrypted final archive. Your local copy is kept.',
+  FinalArchiveState.needsAttention =>
+    'Ask your researcher to check the final transfer. Keep the app and saved study records on this phone.',
+};
+
+String _completionText(AppController controller, EmaPeriod period) {
+  final progress = controller.currentBatteryProgress(period);
+  final label = period == EmaPeriod.morning ? 'Morning' : 'Evening';
+  if (progress.tasks.isEmpty) return '$label: no tasks scheduled';
+  final completed = progress.tasks
+      .where((task) => task.state == BatteryTaskState.completed)
+      .length;
+  return '$label: $completed of ${progress.tasks.length} tasks completed';
+}
+
+String _syncTitle(SyncResult result) => switch (result) {
+  SyncResult.notEnabled => 'Status sync is not enabled',
+  SyncResult.notPaired => 'Status sync is not paired',
+  SyncResult.pending => 'Status sync pending',
+  SyncResult.received => 'Status received',
+  SyncResult.needsAttention => 'Status sync needs attention',
+};
+
+String _syncBody(SyncResult result) => switch (result) {
+  SyncResult.notEnabled =>
+    'Your study tasks continue to be saved on this phone.',
+  SyncResult.notPaired =>
+    'Ask your researcher about supervised status pairing.',
+  SyncResult.pending =>
+    'Saved status is waiting for confirmation. It will retry when a connection is available.',
+  SyncResult.received =>
+    'The server confirmed receipt of the last synced status.',
+  SyncResult.needsAttention =>
+    'Your saved study records are safe. Ask your researcher to check status sync.',
+};
 
 enum _RecoveryAction {
   reviewSetup('Review setup'),

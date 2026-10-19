@@ -31,7 +31,9 @@ final class AboutDataScreen extends StatelessWidget {
           leading: Icon(Icons.lock_outline),
           title: Text('Local and encrypted'),
           subtitle: Text(
-            'Phase 1 data stays encrypted on this device until an authorized researcher exports it.',
+            'Study records stay encrypted on this phone, including after transfer. '
+            'When enabled, an encrypted final archive is sent after the study ends. '
+            'Researcher export remains available for recovery.',
           ),
         ),
       ),

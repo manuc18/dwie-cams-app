@@ -44,6 +44,7 @@ void main() {
       appVersion: '1.0.0',
     );
     await controller.initialize();
+    addTearDown(controller.dispose);
   });
 
   testWidgets('requires each answer, reviews, and stores one immutable EMA', (

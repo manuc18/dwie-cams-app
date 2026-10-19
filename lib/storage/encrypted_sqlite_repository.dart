@@ -6,20 +6,29 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../study/study_models.dart';
+import '../sync/status_outbox.dart';
+import '../sync/status_v1.dart';
+import '../sync/final_archive_outbox.dart';
 import 'study_repository.dart';
+import 'reset_file_lease.dart';
 
-final class EncryptedSqliteRepository implements StudyRepository {
+final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
   EncryptedSqliteRepository({
     required DatabaseFactory databaseFactory,
     required this.databasePath,
     required SecretKey databaseKey,
     String Function()? timestampToken,
+    this.singleInstance = true,
   }) : _databaseFactory = databaseFactory,
        _databaseKey = databaseKey,
        _timestampToken = timestampToken ?? _defaultTimestampToken;
 
   final DatabaseFactory _databaseFactory;
   final String databasePath;
+
+  /// Headless runtimes must own a separate native connection so their close
+  /// cannot invalidate a foreground repository using the same database path.
+  final bool singleInstance;
   final SecretKey _databaseKey;
   final String Function() _timestampToken;
   final AesGcm _cipher = AesGcm.with256bits();
@@ -42,7 +51,8 @@ final class EncryptedSqliteRepository implements StudyRepository {
     _database = await _databaseFactory.openDatabase(
       databasePath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        singleInstance: singleInstance,
         onCreate: (Database database, int version) async {
           await database.execute('''
             CREATE TABLE metadata (
@@ -60,6 +70,10 @@ final class EncryptedSqliteRepository implements StudyRepository {
               mac BLOB NOT NULL
             )
           ''');
+          await _createOutbox(database);
+        },
+        onUpgrade: (database, oldVersion, newVersion) async {
+          if (oldVersion < 2) await _createOutbox(database);
         },
       ),
     );
@@ -125,9 +139,31 @@ final class EncryptedSqliteRepository implements StudyRepository {
 
   @override
   Future<String> archiveAndReset() async {
+    final lease = ResetFileLease.acquire('$databasePath.reset.lock');
+    try {
+      // A different repository may have completed a reset since this handle
+      // opened. Under exclusive ownership, reopen the current active path.
+      await close();
+      await initialize();
+      return await _archiveWhileOwned();
+    } finally {
+      lease.close();
+    }
+  }
+
+  Future<String> _archiveWhileOwned() async {
+    await FinalArchiveOutbox.forDatabase(databasePath).ensureNoPending();
+    // Renaming only the main file is safe for our default DELETE journal mode,
+    // not WAL (which can keep committed records in a separate -wal file).
+    final journal = (await _db.rawQuery(
+      'PRAGMA journal_mode',
+    )).single.values.single;
+    if (journal != 'delete') {
+      throw StateError('Archive requires SQLite DELETE journal mode.');
+    }
+    await ensureNoPendingStatus();
     final enrollment = await loadEnrollment();
     final deploymentId = enrollment?.deploymentId ?? 'empty';
-    await close();
     final extension = path.extension(databasePath);
     final base = path.basenameWithoutExtension(databasePath);
     final safeDeployment = deploymentId.replaceAll(
@@ -141,11 +177,245 @@ final class EncryptedSqliteRepository implements StudyRepository {
     if (await File(archivePath).exists()) {
       throw StateError('Deployment archive already exists: $archivePath');
     }
-    if (await File(databasePath).exists()) {
-      await File(databasePath).rename(archivePath);
+    await _reserveReset();
+    await close();
+    try {
+      if (await File(databasePath).exists()) {
+        await File(databasePath).rename(archivePath);
+      }
+    } on Object {
+      await initialize();
+      await _db.delete('status_control');
+      rethrow;
     }
     await initialize();
     return archivePath;
+  }
+
+  static Future<void> _createOutbox(Database database) async {
+    await database.execute('''CREATE TABLE status_outbox (
+      deployment_id TEXT PRIMARY KEY,
+      nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, mac BLOB NOT NULL
+    )''');
+    await database.execute(
+      'CREATE TABLE status_control (key TEXT PRIMARY KEY)',
+    );
+  }
+
+  @override
+  Future<PendingStatus?> latestStatus(String deploymentId) async {
+    final rows = await _db.query(
+      'status_outbox',
+      where: 'deployment_id = ?',
+      whereArgs: [deploymentId],
+    );
+    if (rows.isEmpty) return null;
+    final value = await _open(rows.single);
+    return PendingStatus(
+      deploymentId: deploymentId,
+      revision: value['revision']! as int,
+      payload: value['payload']! as String,
+      pending: value['pending']! as bool,
+      receivedAt: value['received_at'] == null
+          ? null
+          : DateTime.parse(value['received_at']! as String),
+    );
+  }
+
+  @override
+  Future<void> queueStatus(
+    String deploymentId,
+    StatusV1 Function(int, RepositorySnapshot) project,
+  ) async {
+    // Each SQL call is autocommit. Never hold a native write lock while Dart
+    // decrypts/projects/encrypts: Android sqflite shares one SQL worker across
+    // independent connections, so a blocked second writer can prevent COMMIT.
+    for (var attempt = 0; attempt < 16; attempt++) {
+      // A single SELECT gives a coherent snapshot without a Dart transaction.
+      final rows = await _db.rawQuery(
+        '''
+        SELECT 'metadata' AS section, key, nonce, ciphertext, mac, 0 AS position
+          FROM metadata
+        UNION ALL
+        SELECT 'event', event_id, nonce, ciphertext, mac, rowid FROM events
+        UNION ALL
+        SELECT 'status', deployment_id, nonce, ciphertext, mac, 0
+          FROM status_outbox WHERE deployment_id = ?
+        UNION ALL
+        SELECT 'control', key, NULL, NULL, NULL, 0 FROM status_control
+        ORDER BY section, position
+      ''',
+        [deploymentId],
+      );
+      if (rows.any((row) => row['section'] == 'control')) {
+        throw StateError('Deployment is being archived.');
+      }
+      final statusRows = rows.where((row) => row['section'] == 'status');
+      final previousRow = statusRows.isEmpty ? null : statusRows.single;
+      final previous = previousRow == null ? null : await _open(previousRow);
+      final revision = (previous?['revision'] as int? ?? 0) + 1;
+      if (revision > 9007199254740991) {
+        throw StateError('Status revision exhausted.');
+      }
+      final metadata = rows
+          .where((row) => row['section'] == 'metadata')
+          .toList();
+      final values = <String, Map<String, Object?>>{};
+      for (final row in metadata) {
+        values[row['key']! as String] = await _open(row);
+      }
+      final enrollmentJson = values['enrollment'];
+      final protocolJson = values['protocol'];
+      final events = <StudyEvent>[];
+      for (final row in rows.where((row) => row['section'] == 'event')) {
+        events.add(StudyEvent.fromJson(await _open(row)));
+      }
+      final snapshot = RepositorySnapshot(
+        enrollment: enrollmentJson == null
+            ? null
+            : Enrollment.fromJson(enrollmentJson),
+        protocol: protocolJson == null
+            ? null
+            : StudyProtocolConfig.fromJson(protocolJson),
+        events: events,
+      );
+      if (snapshot.enrollment?.deploymentId != deploymentId) {
+        throw StateError('Outbox enrollment changed.');
+      }
+      final status = project(revision, snapshot);
+      if (status.deploymentId != deploymentId || status.revision != revision) {
+        throw StateError('Status does not match outbox identity.');
+      }
+      final sealed = await _seal({
+        'revision': revision,
+        'payload': _canonicalJson(status.toJson()),
+        'pending': true,
+        'received_at': previous?['received_at'],
+      });
+      final args = <Object?>[
+        deploymentId,
+        sealed['nonce'],
+        sealed['ciphertext'],
+        sealed['mac'],
+      ];
+      final sameStatus = _sameRow(
+        'status_outbox',
+        'deployment_id',
+        deploymentId,
+        previousRow,
+        args,
+      );
+      final sameMetadata = _sameRows('metadata', 'key', metadata, args);
+      final inserted = await _db.rawInsert('''
+        INSERT OR REPLACE INTO status_outbox
+          (deployment_id, nonce, ciphertext, mac)
+        SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM status_control)
+          AND $sameStatus AND $sameMetadata
+      ''', args);
+      if (inserted > 0) return;
+      // Only a changed snapshot retries; no busy-lock or event-write retries.
+    }
+    throw StateError('Status changed repeatedly while queueing; retry later.');
+  }
+
+  @override
+  Future<bool> acknowledgeStatus(
+    String deploymentId,
+    int revision,
+    DateTime receivedAt,
+  ) async {
+    final rows = await _db.query(
+      'status_outbox',
+      where: 'deployment_id = ?',
+      whereArgs: [deploymentId],
+    );
+    if (rows.isEmpty) return false;
+    final value = await _open(rows.single);
+    if (value['revision'] != revision) return false;
+    final sealed = await _seal({
+      ...value,
+      'pending': false,
+      'received_at': receivedAt.toUtc().toIso8601String(),
+    });
+    final row = rows.single;
+    final updated = await _db.update(
+      'status_outbox',
+      sealed,
+      where:
+          'deployment_id = ? AND nonce = ? AND ciphertext = ? AND mac = ? '
+          'AND NOT EXISTS (SELECT 1 FROM status_control)',
+      whereArgs: [deploymentId, row['nonce'], row['ciphertext'], row['mac']],
+    );
+    return updated == 1;
+  }
+
+  Future<void> _checkPending(List<Map<String, Object?>> rows) async {
+    for (final row in rows) {
+      if ((await _open(row))['pending'] == true) {
+        throw const PendingStatusException();
+      }
+    }
+  }
+
+  @override
+  Future<void> ensureNoPendingStatus() async =>
+      _checkPending(await _db.query('status_outbox'));
+
+  Future<void> _reserveReset() async {
+    for (var attempt = 0; attempt < 16; attempt++) {
+      final rows = await _db.query('status_outbox');
+      await _checkPending(rows);
+      final control = await _db.query('status_control');
+      if (control.isNotEmpty) {
+        if (control.length == 1 && control.single['key'] == 'resetting') {
+          // The file lease excludes a live reset. This durable reservation is
+          // from an interrupted owner; queue and ack cannot mutate it.
+          return;
+        }
+        throw StateError('Unrecognized archive control state.');
+      }
+      final args = <Object?>[];
+      final unchanged = _sameRows('status_outbox', 'deployment_id', rows, args);
+      final inserted = await _db.rawInsert('''
+        INSERT OR IGNORE INTO status_control (key)
+        SELECT 'resetting' WHERE $unchanged
+          AND NOT EXISTS (SELECT 1 FROM status_control)
+      ''', args);
+      if (inserted > 0) return;
+    }
+    throw StateError('Status changed repeatedly while reserving reset.');
+  }
+
+  // Compare encrypted bytes, not plaintext fields. The SQL statement checks
+  // identity and writes atomically; async crypto never owns a SQLite lock.
+  static String _sameRow(
+    String table,
+    String keyColumn,
+    Object? key,
+    Map<String, Object?>? row,
+    List<Object?> args,
+  ) {
+    args.add(key);
+    if (row == null) {
+      return 'NOT EXISTS (SELECT 1 FROM $table WHERE $keyColumn = ?)';
+    }
+    args.addAll([row['nonce'], row['ciphertext'], row['mac']]);
+    return 'EXISTS (SELECT 1 FROM $table WHERE $keyColumn = ? '
+        'AND nonce = ? AND ciphertext = ? AND mac = ?)';
+  }
+
+  static String _sameRows(
+    String table,
+    String keyColumn,
+    List<Map<String, Object?>> rows,
+    List<Object?> args,
+  ) {
+    args.add(rows.length);
+    final conditions = <String>['(SELECT count(*) FROM $table) = ?'];
+    for (final row in rows) {
+      conditions.add(_sameRow(table, keyColumn, row[keyColumn], row, args));
+    }
+    return '(${conditions.join(' AND ')})';
   }
 
   @override

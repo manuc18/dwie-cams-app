@@ -71,7 +71,9 @@ aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 ```
 
 For this release, the package must be `org.dwie.research.dwie_cams_app`, the
-version must be `1.3.5` (code `9`), and the label must be `DWIE Study`.
+candidate version must be `1.3.6` (code `11`), and the label must be `DWIE Study`.
+This candidate keeps production transfer disabled and requires the current
+device and institutional release gates before participant distribution.
 
 The locally verified Phase 1 certificate SHA-256 fingerprint is
 `49:C1:2D:9C:0C:56:56:28:A4:44:52:FF:75:D4:78:05:2F:53:79:F9:27:5F:4A:E8:AF:30:FC:01:A0:70:68:EE`.

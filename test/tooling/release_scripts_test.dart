@@ -1,17 +1,19 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:dwie_cams_app/app/app_runtime.dart';
 
 void main() {
-  test('runtime app version matches pubspec release version name', () {
-    final pubspec = File('pubspec.yaml').readAsStringSync();
-    final mainSource = File('lib/main.dart').readAsStringSync();
-    final version = RegExp(
-      r'^version:\s*([^+\s]+)\+\d+\s*$',
-      multiLine: true,
-    ).firstMatch(pubspec)!.group(1);
-
-    expect(mainSource, contains("const appVersion = '$version';"));
+  test('runtime app version uses the installed package version', () async {
+    PackageInfo.setMockInitialValues(
+      appName: 'DWIE Study',
+      packageName: 'org.dwie.research.dwie_cams_app',
+      version: '9.8.7',
+      buildNumber: '42',
+      buildSignature: 'synthetic',
+    );
+    expect(await loadRuntimeAppVersion(), '9.8.7');
   });
 
   test('Android manifest keeps only the required foreground prerequisites', () {

@@ -52,15 +52,30 @@ final class StudyEngine {
   }
 
   Future<void> initialize() async {
+    await _loadRecordedEvents();
+    await _recoverInterruptedTasks();
+    await recordClockContextIfChanged();
+    await markMissedEmaWindows();
+    await completeIfDue();
+  }
+
+  /// Headless finalization is not a foreground app restart. The caller owns
+  /// reset and idle-sensing leases; only a closed study may add final events.
+  Future<void> initializeForFinalArchive() async {
+    await _loadRecordedEvents();
+    if (schedule.phaseAt(_now().localCalendarDate) != StudyPhase.complete) {
+      return;
+    }
+    await markMissedEmaWindows();
+    await completeIfDue();
+  }
+
+  Future<void> _loadRecordedEvents() async {
     _events
       ..clear()
       ..addAll(await _repository.events());
     _lastObservedOffset = _latestOffset() ?? _now().sourceOffsetMinutes;
     _initialized = true;
-    await _recoverInterruptedTasks();
-    await recordClockContextIfChanged();
-    await markMissedEmaWindows();
-    await completeIfDue();
   }
 
   Future<void> submitEma(EmaResponse response, {String? attemptId}) async {

@@ -11,11 +11,11 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.5+9 fixes Lab Day PSS-10 and VAS-F navigation, keeps Back/Continue controls visible, and gives both questionnaires consistent slider response controls. It preserves the 1.3.4 Flanker protocol and existing participant data.
+- Version 1.3.7+13 adds an explicit HTTPS status-only release configuration. Pairing and minimized status can be enabled without archive transfer, including after day 15. Local encrypted manual export, schedules, database and assessment formats are unchanged. Production deployment and physical-device qualification remain release gates.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
-See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest broader device-validation record, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable cognitive-task parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. The signed APK is built at `build/app/outputs/flutter-apk/DWIE-Study-1.3.5+9.apk` and is not committed to Git.
+See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest broader device-validation record, and [cognitive task methods](docs/task-methods-1.3.4.md) for reportable cognitive-task parameters. The [1.3.3 methods](docs/task-methods-1.3.3.md) and [device validation](docs/device-validation.md) remain available for analysis of the previous release. Candidate APKs are built at `build/app/outputs/flutter-apk/app-release.apk` and are not committed to Git. Building does not qualify a candidate for participant distribution.
 
 ## Phase 1 capabilities
 
@@ -32,7 +32,7 @@ See [1.3.4 release validation](docs/device-validation-1.3.4.md) for the latest b
 - Screen state, 15-minute broad app-use category intervals, cumulative steps, battery, charging, connectivity, and collection-health measurements.
 - Local reminders and recovery after the app process restarts.
 - Researcher PIN gate with five-attempt lockout.
-- A one-time study-wide export passphrase held in Android secure storage after researcher-PIN authorization.
+- A distinct per-participant export passphrase bound to the deployment in Android secure storage after researcher-PIN authorization, with recovery recorded in the institution-approved password manager.
 - Password-encrypted `.dwie` transfer files with checksum verification and a bundled reader that extracts analysis-ready CSV and NDJSON.
 - Archive-before-reset behavior that preserves the encrypted database.
 
@@ -390,7 +390,7 @@ CAMS brings a beacon plugin transitively, but Bluetooth and beacon sensing are i
 
 ### Reminders after a phone restart
 
-The manifest intentionally omits boot-completed access. Ask the participant to open the app once after every reboot so reminders and sensing intent are reconstructed.
+The manifest permits boot-completed handling for deferred status WorkManager jobs. That worker does not restart sensing or reconstruct reminders. Ask the participant to open the app once after every reboot so reminders and sensing intent are reconstructed. Actual reboot behavior remains a device release check.
 
 ### The app says collection needs attention
 
@@ -398,12 +398,155 @@ Assessments and saved responses remain available. Open **Status** and use **Revi
 
 ## Known deployment constraints
 
-- No server upload exists in Phase 1; researchers export encrypted `.dwie` files locally.
+- Minimized status and supervised pairing require explicit status-only HTTPS configuration. Default builds make no remote requests. Archive transfer is disabled in status-only builds; local manual `.dwie` export remains the full-record recovery path. The legacy synthetic flag enables loopback tests only.
 - Physical-device CAMS lifecycle and OEM background behavior must be validated before study deployment.
 - `QUERY_ALL_PACKAGES` is restricted by Google Play policy. Phase 1 should use controlled sideloading or an approved internal distribution route unless a separate Play policy review authorizes publication.
 - Firebase upload requires an authorized Firebase account, the registered Firebase App ID, and a tester-group alias; local release building does not.
 - Some transitive CAMS plugins currently emit a Kotlin Gradle compatibility warning with newer Flutter versions and will need dependency upgrades before that warning becomes an error.
 
-## Future server integration
+## Remote status monitoring: status-only release configuration
 
-When CAWS credentials become available, add a dedicated upload service beside the existing export service. Upload only a successfully verified `.dwie` artifact, keep retry and audit state as append-only events, and avoid providing CAMS with a raw measurement endpoint. This preserves the tested data-minimization boundary and avoids embedding long-lived server credentials in the participant application.
+The separate `dwie-research-platform` repository provides researcher OIDC/MFA
+sign-in, supervised pairing, minimized status and the 15-day dashboard. Its
+`docs/operations.md` is the operator runbook and release checklist. Configure the
+phone only for the approved deployment origin and record the exact APK hash.
+An APK build does not establish that its API is deployed or approved for cohort use.
+
+Do not configure remote upload for real participants until the institution has
+recorded host/storage region, consent and protocol wording, retention/deletion
+(including backups), approved IdP/MFA/allowlist, operational ownership and a
+successful backup restore. A later reviewed production release must explicitly
+enable approved use. This status-only release transmits neither `.dwie` archives
+nor answers, scores, trials, raw sensing, app identities or passphrases. Full
+records stay encrypted on the phone and remain available through researcher
+manual export. A later archive-transfer release needs separate approval.
+
+Both build settings are required for status-only sync. This example is a
+synthetic staging candidate, not a cohort release:
+
+```sh
+flutter build apk --debug \
+  --dart-define=DWIE_SYNC_MODE=status-only \
+  --dart-define=DWIE_SYNC_ENDPOINT=https://synthetic.example.invalid
+```
+
+The URL above is a placeholder, not a service. Use a separate approved synthetic
+HTTPS staging service for fabricated records. A signed production candidate uses
+the approved production HTTPS origin with the same `DWIE_SYNC_MODE=status-only`
+and no synthetic flag, after platform and device release gates pass. Build flags
+contain no secrets. Absent/unknown mode or invalid, credential-bearing, query,
+fragment or HTTP endpoints disable all clients without blocking local startup.
+Status-only mode never creates an archive network client, even if the synthetic
+flag is accidentally supplied. Startup, resume and the headless worker share
+these factories. A saved pairing alone cannot activate sync.
+
+For local tests only, omit `DWIE_SYNC_MODE` and set `DWIE_SYNTHETIC_SYNC=true`
+with a loopback endpoint (`localhost`, `127.0.0.1` or `::1`). This legacy test
+configuration permits HTTP and synthetic archive tests; it cannot enable remote
+hosts. An Android phone's localhost refers to that phone, so a controlled
+`adb reverse` setup is needed for a host listener. Leave both mode and endpoint
+unset and the synthetic flag absent/false for offline default builds.
+
+For supervised testing, create a fabricated unique `DWIE-P###` record and lab
+date in the service, enroll a fresh test phone with the same values, then enter
+the ten-minute single-use code in the local researcher area. Pairing keeps the
+phone's deployment UUID and saves only its scoped upload token in Android secure
+storage. Never place researcher credentials, passphrases, names, or contact
+details in the APK/service. Keep any real identity register separate. Preserve
+the existing local export-passphrase recovery process.
+
+Status contains task completion/due/missed flags, study day, collection and
+permission summaries, revision and timestamps, never answers, scores, trials or
+raw sensing. `Received` acknowledges only the last minimized status. A daily
+worker can resend the last observation without refreshing sensing health.
+`source_at` is phone observation, `received_at` is a revision's server receipt,
+and `last_seen_at` is accepted server contact. Silence does not mean missed:
+the dashboard reports unknown/unreported tasks and a 48-hour contact warning
+during the active protocol. Its active date boundaries are disclosed UTC
+approximations. Explicit collection/permission trouble also needs attention.
+
+Only the enrollment's creating researcher can revoke the device token and
+pending codes; existing remote status and local records remain. An invalid or
+revoked token shows `needs attention`, retains queued status and requires
+supervised action. Re-pair the same UUID/ID/date after revocation; a replacement
+UUID requires a new unique enrollment in this release. Do not erase local data
+to solve pairing/sync errors. Pending status blocks archive/reset until receipt.
+Use local encrypted manual export if full records need recovery.
+
+Before a real cohort, validate the exact candidate APK on both Samsung and
+non-Samsung phones: offline/reconnect, process death/reboot, daily WorkManager,
+Keystore persistence, native lock release after Android engine teardown,
+foreground sensing while a worker opens/closes storage, permission recovery,
+all assessments, and local export. A prior isolated emulator rehearsal hit a
+transitive `dchs_flutter_beacon` teardown error (`lateinit channel`); reliable
+Android worker/reboot behavior remains unverified. Local automated tests and an
+APK build do not replace those device checks. Default builds preserve local
+collection while the remote release gate stays closed.
+
+Regression commands:
+
+```sh
+flutter test --no-pub test/app/app_controller_startup_test.dart
+flutter test --no-pub
+flutter analyze
+flutter build apk --debug --target-platform android-arm64
+flutter devices
+```
+
+The startup regression uses an encrypted SQLite repository, saved synthetic
+pairing, real local HTTP receiver, foreground startup/resume and headless worker.
+It checks zero requests with default/missing endpoint/disabled settings,
+strict HTTPS status-only configuration, archive disablement and successful
+receipt with an explicitly enabled local synthetic endpoint. Native
+Android secure storage, scheduler and physical devices remain separate gates.
+
+## Final archive transfer and recovery: synthetic only
+
+The automatic transfer behavior below is retained only for loopback synthetic
+tests. Status-only releases never prepare a transfer outbox or upload an archive,
+even after completion. On-phone records and manual encrypted export remain
+available; completion status still retries independently through the status outbox.
+
+After the day-15 window closes and the phone records study completion, the app
+creates one verified encrypted `.dwie` archive using its deployment-bound
+passphrase, queues an immutable copy, and retries the same bytes after connection
+loss, app restart or deferred work. A receipt must match deployment, digest and
+size before **Final upload received** appears. Status receipt alone never means
+the full archive arrived. No acknowledgment deletes local records or ciphertext.
+
+While the sensing runtime remains alive in the background, its periodic schedule
+check and measurement-health callbacks detect study closure without a foreground
+resume. It stops intake, drains accepted writes and releases sensing ownership
+before recording completion and preparing the archive. A headless worker owns
+separate reset/sensing leases and never forces a live collector's lock open.
+Android suspension can delay execution; physical-device timing remains a gate.
+
+Headless work durably queues and attempts a minimized completion report before
+export, even if the passphrase or archive transport is unavailable. It preserves
+the original completion event time and any prior health observation timestamp;
+it does not claim to have rechecked sensors or permissions. Interrupted runs
+recover missing completion reports and reuse pending revisions on retry.
+
+**Final upload pending** means server confirmation is still awaited. Open the app
+with a connection to retry; Android background timing is not guaranteed.
+**Final upload needs attention** means supervised recovery is needed, for example
+a missing key, storage problem, pairing failure or invalid receipt. Keep the app
+and records on the phone. Do not reset or uninstall to repair an upload: pending
+final transfer blocks reset to preserve recovery. Missing/lost keys never produce
+an empty archive. Manual researcher export remains available with the original
+deployment-bound passphrase; preserve any legacy recovery key.
+
+The dashboard shows pending until receipt, or needs attention 24 hours after the
+server first accepts a completion report. Phone source clocks and repeated stale
+status cannot restart this timer. Researchers can download ciphertext or open
+verified CSVs locally in the browser. Wrong keys or damaged archives reveal no
+partial tables. Recovery replacements require a fresh, short-lived researcher
+authorization bound to deployment/digest/size, preserve earlier versions and audit,
+and use a supervised researcher-browser upload of a locally verified manual
+export; the participant app cannot authorize or
+silently regenerate a replacement. See the platform's `docs/archive-operations.md`.
+
+Candidate 1.3.7+13 still requires Samsung/non-Samsung restart/reboot, background
+work, low-storage and sensing teardown checks, supervised pairing, status-only
+staging receipts, manual export and the approved platform backup/restore and
+governance gates. It is not qualified for participant distribution by local tests.

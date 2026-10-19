@@ -25,6 +25,7 @@ void main() {
       appVersion: '1.0.0',
     );
     await controller.initialize();
+    addTearDown(controller.dispose);
   });
 
   testWidgets('explains the study before consent acknowledgment', (
