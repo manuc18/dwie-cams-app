@@ -14,6 +14,7 @@ import 'package:dwie_cams_app/sync/status_projector.dart';
 import 'package:dwie_cams_app/sync/status_sync_coordinator.dart';
 import 'package:dwie_cams_app/sync/status_worker.dart';
 import 'package:dwie_cams_app/app/app_controller.dart';
+import 'package:dwie_cams_app/app/app_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../support/test_fixtures.dart';
@@ -41,7 +42,10 @@ void main() {
     repository: repository,
     outbox: repository,
     pairingStore: pairing,
-    client: StatusClient(endpoint: endpoint, allowInsecureLocalhost: true),
+    client: createConfiguredStatusClient(
+      endpoint: endpoint.toString(),
+      syntheticEnabled: true,
+    ),
     now: () => DateTime(2026, 12, 1, 8),
     appVersion: '1.3.6',
     health: () =>
@@ -655,6 +659,38 @@ void main() {
       expect(requests.last['study_day'], 1);
       expect(requests.last['collection_state'], 'collecting');
       expect(requests.last, requests.first);
+    },
+  );
+  test(
+    'offline silence and reopened worker replay the latest observation unchanged',
+    () async {
+      await sync.refreshAndQueue();
+      final observed = (await repository.latestStatus(deployment))!;
+      responseCode = 503;
+      expect(await sync.flushPending(), SyncResult.pending);
+      await repository.close();
+      repository = openRepository();
+      await repository.initialize();
+      final eventsBefore = await repository.events();
+      responseCode = 200;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        expect(
+          await runStatusWork(
+            repository: repository,
+            pairingStore: pairing,
+            client: createConfiguredStatusClient(
+              endpoint: endpoint.toString(),
+              syntheticEnabled: true,
+            ),
+          ),
+          SyncResult.received,
+        );
+        final replay = (await repository.latestStatus(deployment))!;
+        expect(replay.payload, observed.payload);
+        expect(replay.revision, observed.revision);
+        expect(requests.last, jsonDecode(observed.payload));
+      }
+      expect(await repository.events(), eventsBefore);
     },
   );
   test(

@@ -68,16 +68,18 @@ Future<bool> runDailyStudyWork({
     retry = true;
   }
   try {
-    final archive = await runFinalArchiveWork(
-      repository: repository,
-      pairingStore: pairingStore,
-      passphraseStore: passphraseStore,
-      client: archiveClient,
-      appVersion: appVersion,
-      exporter: exporter,
-      now: clock,
-    );
-    retry = retry || archive == FinalArchiveState.pending;
+    if (archiveClient != null) {
+      final archive = await runFinalArchiveWork(
+        repository: repository,
+        pairingStore: pairingStore,
+        passphraseStore: passphraseStore,
+        client: archiveClient,
+        appVersion: appVersion,
+        exporter: exporter,
+        now: clock,
+      );
+      retry = retry || archive == FinalArchiveState.pending;
+    }
   } on Object {
     retry = true;
   }

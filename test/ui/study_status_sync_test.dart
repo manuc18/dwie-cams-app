@@ -125,6 +125,19 @@ void main() {
     expect(find.text('Lab visit: not completed'), findsOneWidget);
   });
 
+  testWidgets(
+    'disabled archive explains status-only sharing and manual export',
+    (tester) async {
+      await open(tester, await fixture(day: 16));
+      await tester.scrollUntilVisible(find.text('Stored securely'), 200);
+      expect(find.textContaining('manual encrypted export'), findsWidgets);
+      expect(
+        find.textContaining('When enabled, the final encrypted archive'),
+        findsNothing,
+      );
+    },
+  );
+
   for (final entry in <FinalArchiveState, String>{
     FinalArchiveState.notEnabled: 'Final upload is not enabled',
     FinalArchiveState.notComplete: 'Final upload waits for study completion',

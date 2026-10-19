@@ -128,14 +128,14 @@ final class StudyStatusScreen extends StatelessWidget {
             subtitle: Text(_archiveBody(controller.finalArchiveState)),
           ),
         ),
-        const Card(
+        Card(
           child: ListTile(
-            leading: Icon(Icons.lock_outline),
-            title: Text('Stored securely'),
+            leading: const Icon(Icons.lock_outline),
+            title: const Text('Stored securely'),
             subtitle: Text(
               'Full study records remain on this phone, encrypted, including after a confirmed final upload. '
               'Status sync shares task completion and collection health only. '
-              'When enabled, the final encrypted archive is sent after the study ends.',
+              '${controller.finalArchiveState == FinalArchiveState.notEnabled ? 'Ask your researcher about manual encrypted export.' : 'When enabled, the final encrypted archive is sent after the study ends.'}',
             ),
           ),
         ),
@@ -154,7 +154,7 @@ String _archiveTitle(FinalArchiveState state) => switch (state) {
 
 String _archiveBody(FinalArchiveState state) => switch (state) {
   FinalArchiveState.notEnabled =>
-    'Your study records stay on this phone. Ask your researcher about transfer.',
+    'Your study records stay on this phone. Ask your researcher about manual encrypted export.',
   FinalArchiveState.notComplete =>
     'The encrypted final archive is prepared after the last study day closes.',
   FinalArchiveState.pending =>

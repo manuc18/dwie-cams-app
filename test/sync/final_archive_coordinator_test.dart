@@ -95,6 +95,7 @@ void main() {
     code = 200;
     wrongReceipt = false;
     bodies.clear();
+    statuses.clear();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     endpoint = Uri.parse('http://127.0.0.1:${server.port}');
     server.listen((request) async {
@@ -652,6 +653,58 @@ void main() {
         () => FinalArchiveClient(endpoint: Uri.parse('http://example.org')),
         throwsArgumentError,
       );
+    },
+  );
+  test(
+    'status-only completion never queues or uploads an archive; manual export remains available',
+    () async {
+      await complete();
+      final client = createConfiguredFinalArchiveClient(
+        mode: 'status-only',
+        endpoint: endpoint.toString(),
+        syntheticEnabled: true,
+      );
+      final disabled = FinalArchiveCoordinator(
+        repository: repository,
+        outbox: outbox,
+        pairingStore: pairing,
+        passphraseStore: passwords,
+        exporter: exporter,
+        client: client,
+        now: () => DateTime(2026, 12, 17),
+      );
+      expect(await disabled.prepareIfComplete(), FinalArchiveState.notEnabled);
+      expect(await disabled.uploadPending(), FinalArchiveState.notEnabled);
+      expect(
+        await runDailyStudyWork(
+          repository: repository,
+          pairingStore: pairing,
+          passphraseStore: passwords,
+          statusClient: createConfiguredStatusClient(
+            endpoint: endpoint.toString(),
+            syntheticEnabled: true,
+          ),
+          archiveClient: client,
+          appVersion: '1.3.7',
+          exporter: exporter,
+          now: () => DateTime(2026, 12, 17),
+        ),
+        isTrue,
+      );
+      expect(statuses.single['phase'], 'complete');
+      expect(await outbox.load(deployment), isNull);
+      expect(exporter.calls, 0);
+      expect(bodies, isEmpty);
+      final manual = await exporter.createExport(
+        await repository.snapshot(),
+        password: 'synthetic-participant-passphrase',
+      );
+      final verified = await StudyExportService(
+        exportDirectory: directory,
+      ).verifyExport(manual, password: 'synthetic-participant-passphrase');
+      expect(verified.manifest['deployment_id'], deployment);
+      expect(await repository.loadEnrollment(), enrollment);
+      expect(bodies, isEmpty);
     },
   );
   test(

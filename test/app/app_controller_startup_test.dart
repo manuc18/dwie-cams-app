@@ -19,6 +19,121 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../support/test_fixtures.dart';
 
 void main() {
+  test('compile-time status-only flags enable status and never archive', () {
+    final expected = Uri.parse(
+      const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
+    );
+    expect(createConfiguredPairingClient()?.endpoint, expected);
+    expect(createConfiguredStatusClient()?.endpoint, expected);
+    expect(createConfiguredFinalArchiveClient(), isNull);
+  }, skip: const String.fromEnvironment('DWIE_SYNC_MODE') != 'status-only');
+
+  group('status-only release configuration', () {
+    test(
+      'HTTPS enables supervised pairing and status without archive transfer',
+      () {
+        const endpoint = 'https://synthetic.example.invalid';
+        final pairing = createConfiguredPairingClient(
+          mode: 'status-only',
+          endpoint: endpoint,
+          store: PairingStore(MemorySecureKeyStore()),
+        );
+        expect(pairing?.endpoint, Uri.parse(endpoint));
+        expect(
+          createConfiguredStatusClient(
+            mode: 'status-only',
+            endpoint: endpoint,
+          )?.endpoint,
+          Uri.parse(endpoint),
+        );
+        for (final synthetic in [false, true]) {
+          expect(
+            createConfiguredFinalArchiveClient(
+              mode: 'status-only',
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+            ),
+            isNull,
+          );
+        }
+      },
+    );
+
+    for (final endpoint in [
+      '',
+      'not a URL',
+      'https://',
+      'https://[',
+      'http://example.org',
+      'http://127.0.0.1:4000',
+      'https://user:secret@example.org',
+      'https://example.org?token=secret',
+      'https://example.org#fragment',
+    ]) {
+      test('invalid status-only endpoint is inert: $endpoint', () {
+        for (final synthetic in [false, true]) {
+          expect(
+            createConfiguredPairingClient(
+              mode: 'status-only',
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+              store: PairingStore(MemorySecureKeyStore()),
+            ),
+            isNull,
+          );
+          expect(
+            createConfiguredStatusClient(
+              mode: 'status-only',
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+            ),
+            isNull,
+          );
+          expect(
+            createConfiguredFinalArchiveClient(
+              mode: 'status-only',
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+            ),
+            isNull,
+          );
+        }
+      });
+    }
+    for (final mode in ['', 'archive', 'status_only']) {
+      test('absent or unknown mode cannot enable remote clients: $mode', () {
+        for (final synthetic in [false, true]) {
+          const endpoint = 'https://synthetic.example.invalid';
+          expect(
+            createConfiguredPairingClient(
+              mode: mode,
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+              store: PairingStore(MemorySecureKeyStore()),
+            ),
+            isNull,
+          );
+          expect(
+            createConfiguredStatusClient(
+              mode: mode,
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+            ),
+            isNull,
+          );
+          expect(
+            createConfiguredFinalArchiveClient(
+              mode: mode,
+              endpoint: endpoint,
+              syntheticEnabled: synthetic,
+            ),
+            isNull,
+          );
+        }
+      });
+    }
+  });
+
   group('remote configuration startup boundary', () {
     // A saved pairing alone must never activate sync in an unconfigured build.
     // The enabled case proves the same runtime and loopback receiver do send.

@@ -11,7 +11,7 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.6+12 adds unattended study closure with sensing drain and durable headless completion reporting independent of archive failures. It retains synthetic-only remote status, encrypted final transfer, deployment isolation and the existing assessment/export formats. Production transfer and physical-device qualification remain gated; +12 supersedes the +11 test candidate.
+- Version 1.3.7+13 adds an explicit HTTPS status-only release configuration. Pairing and minimized status can be enabled without archive transfer, including after day 15. Local encrypted manual export, schedules, database and assessment formats are unchanged. Production deployment and physical-device qualification remain release gates.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
@@ -398,43 +398,54 @@ Assessments and saved responses remain available. Open **Status** and use **Revi
 
 ## Known deployment constraints
 
-- Minimized status and final encrypted archive transfer are implemented for explicitly configured synthetic builds. Default participant builds make no remote requests. Local manual `.dwie` export remains a recovery path.
+- Minimized status and supervised pairing require explicit status-only HTTPS configuration. Default builds make no remote requests. Archive transfer is disabled in status-only builds; local manual `.dwie` export remains the full-record recovery path. The legacy synthetic flag enables loopback tests only.
 - Physical-device CAMS lifecycle and OEM background behavior must be validated before study deployment.
 - `QUERY_ALL_PACKAGES` is restricted by Google Play policy. Phase 1 should use controlled sideloading or an approved internal distribution route unless a separate Play policy review authorizes publication.
 - Firebase upload requires an authorized Firebase account, the registered Firebase App ID, and a tester-group alias; local release building does not.
 - Some transitive CAMS plugins currently emit a Kotlin Gradle compatibility warning with newer Flutter versions and will need dependency upgrades before that warning becomes an error.
 
-## Remote status monitoring: synthetic only
+## Remote status monitoring: status-only release configuration
 
 The separate `dwie-research-platform` repository provides researcher OIDC/MFA
 sign-in, supervised pairing, minimized status and the 15-day dashboard. Its
-`docs/operations.md` is the operator runbook and release checklist. The API
-currently accepts only `DWIE_MODE=synthetic`; `NODE_ENV=production` does not enable
-real-participant use. No institutional production sign-off is recorded here.
+`docs/operations.md` is the operator runbook and release checklist. Configure the
+phone only for the approved deployment origin and record the exact APK hash.
+An APK build does not establish that its API is deployed or approved for cohort use.
 
 Do not configure remote upload for real participants until the institution has
 recorded host/storage region, consent and protocol wording, retention/deletion
 (including backups), approved IdP/MFA/allowlist, operational ownership and a
 successful backup restore. A later reviewed production release must explicitly
-enable approved use. Synthetic final `.dwie` upload, audited ciphertext download
-and browser-local viewing are implemented. Local records and archive copies are
-retained after receipt. The service never receives passphrases or readable tables.
+enable approved use. This status-only release transmits neither `.dwie` archives
+nor answers, scores, trials, raw sensing, app identities or passphrases. Full
+records stay encrypted on the phone and remain available through researcher
+manual export. A later archive-transfer release needs separate approval.
 
-Both build settings are required for synthetic sync:
+Both build settings are required for status-only sync. This example is a
+synthetic staging candidate, not a cohort release:
 
 ```sh
 flutter build apk --debug \
-  --dart-define=DWIE_SYNTHETIC_SYNC=true \
+  --dart-define=DWIE_SYNC_MODE=status-only \
   --dart-define=DWIE_SYNC_ENDPOINT=https://synthetic.example.invalid
 ```
 
-The URL above is a placeholder, not a service. Use only an approved synthetic
-HTTPS test endpoint. Loopback HTTP is accepted only for synthetic local tests;
-an Android phone's localhost refers to that phone (a controlled `adb reverse`
-test setup is needed to reach a host listener). Build flags contain no secrets.
-Keep `DWIE_SYNC_ENDPOINT` unset and `DWIE_SYNTHETIC_SYNC` absent/false in default
-participant builds. A saved pairing does not activate sync without configured
-clients. Startup, resume and the headless worker all retain this boundary.
+The URL above is a placeholder, not a service. Use a separate approved synthetic
+HTTPS staging service for fabricated records. A signed production candidate uses
+the approved production HTTPS origin with the same `DWIE_SYNC_MODE=status-only`
+and no synthetic flag, after platform and device release gates pass. Build flags
+contain no secrets. Absent/unknown mode or invalid, credential-bearing, query,
+fragment or HTTP endpoints disable all clients without blocking local startup.
+Status-only mode never creates an archive network client, even if the synthetic
+flag is accidentally supplied. Startup, resume and the headless worker share
+these factories. A saved pairing alone cannot activate sync.
+
+For local tests only, omit `DWIE_SYNC_MODE` and set `DWIE_SYNTHETIC_SYNC=true`
+with a loopback endpoint (`localhost`, `127.0.0.1` or `::1`). This legacy test
+configuration permits HTTP and synthetic archive tests; it cannot enable remote
+hosts. An Android phone's localhost refers to that phone, so a controlled
+`adb reverse` setup is needed for a host listener. Leave both mode and endpoint
+unset and the synthetic flag absent/false for offline default builds.
 
 For supervised testing, create a fabricated unique `DWIE-P###` record and lab
 date in the service, enroll a fresh test phone with the same values, then enter
@@ -484,11 +495,17 @@ flutter devices
 
 The startup regression uses an encrypted SQLite repository, saved synthetic
 pairing, real local HTTP receiver, foreground startup/resume and headless worker.
-It checks zero requests with default/missing endpoint/disabled synthetic settings,
-and successful receipt with an explicitly enabled synthetic endpoint. Native
+It checks zero requests with default/missing endpoint/disabled settings,
+strict HTTPS status-only configuration, archive disablement and successful
+receipt with an explicitly enabled local synthetic endpoint. Native
 Android secure storage, scheduler and physical devices remain separate gates.
 
 ## Final archive transfer and recovery: synthetic only
+
+The automatic transfer behavior below is retained only for loopback synthetic
+tests. Status-only releases never prepare a transfer outbox or upload an archive,
+even after completion. On-phone records and manual encrypted export remain
+available; completion status still retries independently through the status outbox.
 
 After the day-15 window closes and the phone records study completion, the app
 creates one verified encrypted `.dwie` archive using its deployment-bound
@@ -529,6 +546,7 @@ and use a supervised researcher-browser upload of a locally verified manual
 export; the participant app cannot authorize or
 silently regenerate a replacement. See the platform's `docs/archive-operations.md`.
 
-Candidate 1.3.6+12 still requires Samsung/non-Samsung restart/reboot, background
-work, low-storage and sensing teardown checks, macOS/Windows browser qualification,
-live private object-store/restore rehearsal and all institutional governance gates.
+Candidate 1.3.7+13 still requires Samsung/non-Samsung restart/reboot, background
+work, low-storage and sensing teardown checks, supervised pairing, status-only
+staging receipts, manual export and the approved platform backup/restore and
+governance gates. It is not qualified for participant distribution by local tests.

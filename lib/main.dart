@@ -71,6 +71,7 @@ Future<AppRuntime> buildAppRuntime() async {
     permissions: () => controller.permissions,
   );
   final passphrases = SecureExportPassphraseStore(secureKeys);
+  // Status-only configuration retains local export and completion leases.
   controller.finalArchive = FinalArchiveCoordinator(
     repository: repository,
     outbox: FinalArchiveOutbox.forDatabase(databaseFile.path),

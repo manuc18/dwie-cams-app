@@ -16,42 +16,60 @@ typedef AppRuntimeLoader = Future<AppRuntime> Function();
 Future<String> loadRuntimeAppVersion() async =>
     (await PackageInfo.fromPlatform()).version;
 
+/// Status-only releases require HTTPS. Synthetic opt-in is for loopback tests.
+Uri? _configuredSyncEndpoint(String mode, String endpoint, bool synthetic) {
+  final uri = Uri.tryParse(endpoint);
+  if (uri == null ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    return null;
+  }
+  if (mode == 'status-only') return uri.scheme == 'https' ? uri : null;
+  if (mode.isNotEmpty || !synthetic) return null;
+  final local = {'localhost', '127.0.0.1', '::1'}.contains(uri.host);
+  return local && (uri.scheme == 'http' || uri.scheme == 'https') ? uri : null;
+}
+
 /// No endpoint is enabled by default; credentials arrive only via pairing.
-/// Until institutional release
-/// approval, configuration is explicitly restricted to synthetic builds.
 PairingClient? createConfiguredPairingClient({
+  String mode = const String.fromEnvironment('DWIE_SYNC_MODE'),
   String endpoint = const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
   bool syntheticEnabled = const bool.fromEnvironment('DWIE_SYNTHETIC_SYNC'),
   PairingStore? store,
 }) {
-  if (!syntheticEnabled || endpoint.isEmpty) return null;
+  final uri = _configuredSyncEndpoint(mode, endpoint, syntheticEnabled);
+  if (uri == null) return null;
   return PairingClient(
-    endpoint: Uri.parse(endpoint),
+    endpoint: uri,
     store: store ?? PairingStore(FlutterSecureKeyStore()),
-    allowInsecureLocalhost: syntheticEnabled,
+    allowInsecureLocalhost: mode.isEmpty && syntheticEnabled,
   );
 }
 
 StatusClient? createConfiguredStatusClient({
+  String mode = const String.fromEnvironment('DWIE_SYNC_MODE'),
   String endpoint = const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
   bool syntheticEnabled = const bool.fromEnvironment('DWIE_SYNTHETIC_SYNC'),
 }) {
-  if (!syntheticEnabled || endpoint.isEmpty) return null;
+  final uri = _configuredSyncEndpoint(mode, endpoint, syntheticEnabled);
+  if (uri == null) return null;
   return StatusClient(
-    endpoint: Uri.parse(endpoint),
-    allowInsecureLocalhost: true,
+    endpoint: uri,
+    allowInsecureLocalhost: mode.isEmpty && syntheticEnabled,
   );
 }
 
 FinalArchiveClient? createConfiguredFinalArchiveClient({
+  String mode = const String.fromEnvironment('DWIE_SYNC_MODE'),
   String endpoint = const String.fromEnvironment('DWIE_SYNC_ENDPOINT'),
   bool syntheticEnabled = const bool.fromEnvironment('DWIE_SYNTHETIC_SYNC'),
 }) {
-  if (!syntheticEnabled || endpoint.isEmpty) return null;
-  return FinalArchiveClient(
-    endpoint: Uri.parse(endpoint),
-    allowInsecureLocalhost: true,
-  );
+  if (mode.isNotEmpty) return null;
+  final uri = _configuredSyncEndpoint(mode, endpoint, syntheticEnabled);
+  if (uri == null) return null;
+  return FinalArchiveClient(endpoint: uri, allowInsecureLocalhost: true);
 }
 
 Future<AppRuntime> initializeAppRuntime({

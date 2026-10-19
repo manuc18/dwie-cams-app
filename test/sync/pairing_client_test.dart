@@ -17,23 +17,27 @@ final enrollment = Enrollment(
 );
 
 void main() {
-  test(
-    'build configuration defaults to disabled and requires synthetic opt-in',
-    () {
-      expect(createConfiguredPairingClient(), isNull);
-      expect(
-        createConfiguredPairingClient(endpoint: 'https://synthetic.example'),
-        isNull,
-      );
-      expect(
-        createConfiguredPairingClient(
-          endpoint: 'https://synthetic.example',
-          syntheticEnabled: true,
-        ),
-        isNotNull,
-      );
-    },
-  );
+  test('synthetic opt-in is limited to loopback local tests', () {
+    expect(createConfiguredPairingClient(), isNull);
+    expect(
+      createConfiguredPairingClient(endpoint: 'https://synthetic.example'),
+      isNull,
+    );
+    expect(
+      createConfiguredPairingClient(
+        endpoint: 'https://synthetic.example',
+        syntheticEnabled: true,
+      ),
+      isNull,
+    );
+    expect(
+      createConfiguredPairingClient(
+        endpoint: 'http://127.0.0.1:4000',
+        syntheticEnabled: true,
+      ),
+      isNotNull,
+    );
+  });
 
   test(
     'only HTTPS or explicitly enabled loopback HTTP can receive pairing codes',
@@ -85,11 +89,11 @@ void main() {
         await request.response.close();
       });
       final keys = MemorySecureKeyStore();
-      final client = PairingClient(
-        endpoint: Uri.parse('http://127.0.0.1:${server.port}'),
+      final client = createConfiguredPairingClient(
+        endpoint: 'http://127.0.0.1:${server.port}',
         store: PairingStore(keys),
-        allowInsecureLocalhost: true,
-      );
+        syntheticEnabled: true,
+      )!;
       await client.pair(code: 'one-time-code', enrollment: enrollment);
       expect(body, {
         'code': 'one-time-code',
