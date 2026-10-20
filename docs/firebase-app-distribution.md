@@ -46,8 +46,14 @@ git status --ignored --short android/key.properties
 ## Build and inspect a release
 
 ```bash
+DWIE_SYNC_MODE=status-only \
+DWIE_SYNC_ENDPOINT=https://dwie-research-dashboard.vercel.app \
 scripts/build_android_release.sh
 ```
+
+Both variables are mandatory for a signed release; the script rejects missing
+or non-HTTPS configuration before building. This is a status-only build: it
+does not upload study answers, sensing records, or encrypted archives.
 
 The script checks formatting, analysis, and tests, then removes Flutter's
 dev-only `integration_test` reference from its ignored generated Android
@@ -71,9 +77,9 @@ aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 ```
 
 For this release, the package must be `org.dwie.research.dwie_cams_app`, the
-candidate version must be `1.3.6` (code `11`), and the label must be `DWIE Study`.
-This candidate keeps production transfer disabled and requires the current
-device and institutional release gates before participant distribution.
+candidate version must be `1.3.8` (code `14`), and the label must be `DWIE Study`.
+This candidate sends minimized status only and requires the current device and
+operational release gates before participant distribution.
 
 The locally verified Phase 1 certificate SHA-256 fingerprint is
 `49:C1:2D:9C:0C:56:56:28:A4:44:52:FF:75:D4:78:05:2F:53:79:F9:27:5F:4A:E8:AF:30:FC:01:A0:70:68:EE`.

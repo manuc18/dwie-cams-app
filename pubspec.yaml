@@ -1,7 +1,7 @@
 name: dwie_cams_app
 description: Android participant app for the DWIE Phase 1 mobile sensing study.
 publish_to: none
-version: 1.3.7+13
+version: 1.3.8+14
 
 environment:
   sdk: '>=3.10.0 <4.0.0'

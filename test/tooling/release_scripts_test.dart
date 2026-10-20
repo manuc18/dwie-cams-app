@@ -54,4 +54,49 @@ void main() {
     expect(result.exitCode, isNonZero);
     expect(result.stderr, contains('FIREBASE_APP_ID'));
   });
+
+  test('release refuses an absent status-only mode before building', () async {
+    final result = await Process.run(
+      'bash',
+      <String>['scripts/build_android_release.sh'],
+      environment: <String, String>{
+        'DWIE_SYNC_MODE': '',
+        'DWIE_SYNC_ENDPOINT': 'https://dwie-research-dashboard.vercel.app',
+      },
+      includeParentEnvironment: true,
+    );
+
+    expect(result.exitCode, 2);
+    expect(result.stderr, contains('DWIE_SYNC_MODE'));
+  });
+
+  test('release refuses an absent endpoint before building', () async {
+    final result = await Process.run(
+      'bash',
+      <String>['scripts/build_android_release.sh'],
+      environment: <String, String>{
+        'DWIE_SYNC_MODE': 'status-only',
+        'DWIE_SYNC_ENDPOINT': '',
+      },
+      includeParentEnvironment: true,
+    );
+
+    expect(result.exitCode, 2);
+    expect(result.stderr, contains('DWIE_SYNC_ENDPOINT'));
+  });
+
+  test('release refuses a non-HTTPS endpoint before building', () async {
+    final result = await Process.run(
+      'bash',
+      <String>['scripts/build_android_release.sh'],
+      environment: <String, String>{
+        'DWIE_SYNC_MODE': 'status-only',
+        'DWIE_SYNC_ENDPOINT': 'http://example.invalid',
+      },
+      includeParentEnvironment: true,
+    );
+
+    expect(result.exitCode, 2);
+    expect(result.stderr, contains('DWIE_SYNC_ENDPOINT'));
+  });
 }
