@@ -15,6 +15,43 @@ import '../support/test_fixtures.dart';
 
 void main() {
   testWidgets(
+    'live pairing guidance does not describe the build as synthetic',
+    (tester) async {
+      final controller = await enrolledController(
+        sensing: FakeSensingService(),
+      );
+      await controller.initialize();
+      addTearDown(controller.shutdown);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ResearcherScreen(
+            controller: controller,
+            authenticator: ResearcherAuthenticator(
+              store: MemorySecureKeyStore(),
+            ),
+            exportPassphraseStore: MemoryExportPassphraseStore(),
+            exportService: _Exporter(),
+            pairingClient: PairingClient(
+              endpoint: Uri.parse('https://dwie-research-dashboard.vercel.app'),
+              store: PairingStore(MemorySecureKeyStore()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Pair or re-pair phone'), 300);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Synthetic testing only'), findsNothing);
+      expect(find.textContaining('Verify the participant ID'), findsOneWidget);
+      expect(
+        find.textContaining('confirm the dashboard deployment ID'),
+        findsOneWidget,
+      );
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
     'supervised pairing saves credentials without changing enrollment or events',
     (tester) async {
       final controller = await enrolledController(
