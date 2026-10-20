@@ -371,7 +371,8 @@ void main() {
       type: EventType.flankerCompleted,
     );
     final trials = completed.single.payload['trials']! as List<Object?>;
-    final first = (trials.first! as Map<Object?, Object?>).cast<String, Object?>();
+    final first = (trials.first! as Map<Object?, Object?>)
+        .cast<String, Object?>();
     expect(first['omitted'], isTrue);
     expect(first['response_ms'], 1500);
   });

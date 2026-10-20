@@ -11,7 +11,7 @@ No server URL or credentials are required for Phase 1.
 - Android participant application implemented.
 - Live Android emulator launch verified.
 - Automated tests cover study logic, UI, storage, encryption, readable export, sensing minimization, notifications, startup, and recovery.
-- Version 1.3.7+13 adds an explicit HTTPS status-only release configuration. Pairing and minimized status can be enabled without archive transfer, including after day 15. Local encrypted manual export, schedules, database and assessment formats are unchanged. Production deployment and physical-device qualification remain release gates.
+- Version 1.3.8+14 requires explicit HTTPS status-only settings for signed release builds and includes the CAMS notification-icon fix. Pairing and minimized status remain available without archive transfer, including after day 15. Local encrypted manual export, schedules, database and assessment formats are unchanged. Production and physical-device qualification remain release gates.
 - Permanent Android signing and Firebase App Distribution tooling are included; Firebase publishing still requires the institution's App ID and authorized account.
 - Physical-device validation remains required for every Android model used in the study.
 
@@ -546,7 +546,7 @@ and use a supervised researcher-browser upload of a locally verified manual
 export; the participant app cannot authorize or
 silently regenerate a replacement. See the platform's `docs/archive-operations.md`.
 
-Candidate 1.3.7+13 still requires Samsung/non-Samsung restart/reboot, background
+Candidate 1.3.8+14 still requires Samsung/non-Samsung restart/reboot, background
 work, low-storage and sensing teardown checks, supervised pairing, status-only
 staging receipts, manual export and the approved platform backup/restore and
 governance gates. It is not qualified for participant distribution by local tests.
