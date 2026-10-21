@@ -5,6 +5,22 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:dwie_cams_app/app/app_runtime.dart';
 
 void main() {
+  test(
+    'release artifact verifier rejects stale APKs and invalid identities',
+    () async {
+      final result = await Process.run('python3', <String>[
+        '-m',
+        'unittest',
+        'discover',
+        '-s',
+        'test/tooling',
+        '-p',
+        '*_test.py',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    },
+  );
+
   test('runtime app version uses the installed package version', () async {
     PackageInfo.setMockInitialValues(
       appName: 'DWIE Study',

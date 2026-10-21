@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:convert';
 
 import 'package:dwie_cams_app/export/study_export_service.dart';
+import 'package:dwie_cams_app/sensing/app_usage_collector.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/lab_assessment.dart';
 import 'package:dwie_cams_app/study/pss10_instrument.dart';
@@ -322,6 +323,72 @@ void main() {
 
   tearDown(() => directory.delete(recursive: true));
 
+  test(
+    'precise subsecond usage survives encrypted export with versioned coverage',
+    () async {
+      final repository = MemoryStudyRepository();
+      final enrollment = snapshot.enrollment!;
+      await repository.saveEnrollment(enrollment, snapshot.protocol!);
+      final start = enrollment.enrolledAt;
+      await AppUsageCollector(
+        repository: repository,
+        enrollment: enrollment,
+        appVersion: '1.3.7',
+        start: start,
+        end: start.add(const Duration(days: 1)),
+        now: () => start.add(const Duration(minutes: 1)),
+        reader: ({required start, required end, required consentStart}) async =>
+            {
+              'segments': [
+                {
+                  'start_ms': start.millisecondsSinceEpoch,
+                  'end_ms': start.millisecondsSinceEpoch + 600,
+                  'category': 'social',
+                },
+                {
+                  'start_ms': start.millisecondsSinceEpoch + 600,
+                  'end_ms': start.millisecondsSinceEpoch + 1200,
+                  'category': 'other',
+                },
+              ],
+              'unknown_ms': 0,
+              'coverage_state': 'observed',
+            },
+      ).collect();
+      final service = StudyExportService(exportDirectory: directory);
+      final path = await service.createExport(
+        await repository.snapshot(),
+        password: 'synthetic test password',
+      );
+      final verified = await service.verifyExport(
+        path,
+        password: 'synthetic test password',
+      );
+      final raw = utf8.decode(verified.files['events/sensing.ndjson']!);
+      expect(raw, contains('android_usage_events_v2'));
+      expect(raw, contains('0.6'));
+      final csv = utf8.decode(verified.files['tables/sensing_daily.csv']!);
+      final rows = csv
+          .trim()
+          .split('\n')
+          .map(
+            (line) =>
+                line.trim().substring(1, line.trim().length - 1).split('","'),
+          )
+          .toList();
+      expect(rows[1][rows.first.indexOf('app_usage_total_seconds')], '1.2');
+      expect(
+        rows[1][rows.first.indexOf('feature_version')],
+        'sensing-features-v2',
+      );
+      expect(
+        utf8.decode(verified.files['tables/sensing_coverage.csv']!),
+        contains('observed'),
+      );
+      expect(raw, isNot(contains('packageName')));
+    },
+  );
+
   test('creates and verifies a complete password-encrypted export', () async {
     final service = StudyExportService(
       exportDirectory: directory,
@@ -417,12 +484,27 @@ void main() {
       verified.files['tables/sensing_daily.csv']!,
     );
     expect(sensingDaily, contains('"feature_version"'));
-    expect(sensingDaily, contains('"sensing-features-v1"'));
+    expect(sensingDaily, contains('"sensing-features-v2"'));
     expect(sensingDaily, contains('"screen_on_seconds"'));
     expect(sensingDaily, contains('"app_productivity_seconds"'));
     expect(sensingDaily, contains('"step_delta"'));
     expect(sensingDaily, contains('"300"'));
-    expect(sensingDaily, contains('"240"'));
+    final dailyCells = sensingDaily
+        .trim()
+        .split('\n')
+        .map(
+          (line) =>
+              line.trim().substring(1, line.trim().length - 1).split('","'),
+        )
+        .toList();
+    expect(
+      dailyCells[1][dailyCells.first.indexOf('app_usage_total_seconds')],
+      isEmpty,
+    );
+    expect(
+      utf8.decode(verified.files['tables/sensing_coverage.csv']!),
+      contains('app_unverifiable_interval_count'),
+    );
     expect(sensingDaily, contains('"20"'));
     final sensingHourly = utf8.decode(
       verified.files['tables/sensing_hourly.csv']!,
@@ -466,8 +548,11 @@ void main() {
     expect(dictionary, contains('accuracy_interference=congruent_accuracy'));
     expect(dictionary, contains('study=7,8,9,11,12,13'));
     expect(dictionary, contains('teachers=20,21,23,24,25'));
-    expect(dictionary, contains('sensing-features-v1'));
-    expect(dictionary, contains('proxy, not verified walking'));
+    expect(dictionary, contains('sensing-features-v2'));
+    expect(
+      dictionary,
+      contains('cumulative step samples do not establish walking intervals'),
+    );
     expect(dictionary, contains('seconds'));
 
     final pssResponses = utf8.decode(

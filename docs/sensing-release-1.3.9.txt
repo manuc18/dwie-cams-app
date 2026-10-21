@@ -1,0 +1,81 @@
+DWIE Study 1.3.9+15 — sensing integration / phone validation
+21 October 2026
+
+WHY THE RELEASE CHANGED
+The production 1.3.8+14 source included pairing and status-only sync but had
+missed the uncommitted sensing fixes in the older Desktop checkout. This
+release integrates sensing v2 into the actual 1.3.8 source, retaining pairing,
+encrypted storage, completion coordination and minimized status sync.
+Use scripts/build_android_release.sh for future participant releases. It
+requires the expected status-only configuration and verifies the compiled v2
+markers, production signature, declared version, and source
+snapshot. Keep its APK provenance JSON beside the APK. Do not redistribute an
+older APK just because its filename or version label looks newer.
+
+WHAT CHANGED
+- Native Android UsageEvents intervals replace overlapping legacy daily app
+  totals. Only minimized categories leave the native bridge. Usage collection
+  is consent-bounded, checkpointed and transactionally persisted.
+- Sensing streams are subscribed before deployment. Startup success requires
+  an actual persisted sample. Notification resources and foreground setup are
+  checked. Stop, export, reset and completion drain accepted writes safely.
+- Reopening/retrying a stale collector recreates its deployment. A heartbeat
+  detects stale or expired collection while the process is alive. Cross-process
+  leases prevent status/final-archive work conflicting with sensing writes.
+- Feature version v2 distinguishes missing data from observed zero, bounds
+  screen intervals using coverage, and rejects legacy or conflicting usage
+  totals. Walking is not falsely inferred from step counts.
+- Android 7 devices fall back to category "other" without reading an Android 8
+  field. Old records remain present; older incorrect totals are not repaired
+  into usable observations by installing an update.
+
+INSTALL ON YOUR VALIDATION PHONE FIRST
+1. Back up/export any required existing study records. Install the supplied
+   1.3.9+15 APK as an UPDATE over the production-signed 1.3.8+14 app. Do not
+   uninstall or clear storage. Confirm enrollment, completed tasks, drafts and
+   pairing remain present. The package and signing certificate are unchanged.
+2. Open DWIE Study. Check sensing consent, Usage Access, physical activity,
+   notification permissions, and unrestricted battery access. Enable the
+   manufacturer auto-start/background setting where available. Keep the
+   ongoing sensing notification visible and charge the phone daily.
+3. If the old test enrollment has already ended, use a fresh TEST enrollment
+   through the normal researcher flow. Collection must not resume outside the
+   consented study window. Never reset a real participant merely to test.
+4. Perform a normal EMA, use other apps for several minutes, turn the screen
+   off/on, and walk for several minutes. Reopen DWIE and export. Check new
+   sensing/coverage rows, usage checkpoints, v2 feature version, plausible
+   app/screen seconds, and preserved responses. No per-window usage or screen
+   duration should exceed that window. Missing coverage is not a true zero.
+5. Leave the phone locked overnight, including several hours unplugged, then
+   check fresh persisted samples/heartbeat and export. Test Wi-Fi loss and
+   restoration; raw collection is local and should not require connectivity.
+6. Reboot and explicitly reopen DWIE. Repeat with an intentional Android Stop
+   or force-stop, then reopen/retry. Confirm fresh samples return and the
+   interruption is shown as a gap rather than fabricated data. Android Stop
+   ends the process; this release does not promise unattended sensing restart.
+7. Verify the update and the same checks on every Android/OEM family planned
+   for recruitment. Run at least a 24–48 hour overnight rehearsal before
+   onboarding; a full 15-day pilot is needed to establish actual duration
+   reliability. Automated 15-day simulation is not a physical-phone trial.
+8. At study completion, check collection stops at the enrollment boundary,
+   responses stay intact, final archive/export is readable, and status-only
+   sync remains operational. Do not upload participant records as a test.
+
+15-DAY OPERATING PRACTICE
+There is no Android guarantee of uninterrupted sensing for 15 days. Power-off,
+force-stop, user revocation, OEM restrictions and process termination can stop
+collection. The foreground notification, wake lock and heartbeat reduce risk
+but cannot override those actions. Existing background status work is not a
+headless sensing engine or proof that sensing is healthy.
+
+Ask participants to open the app for each scheduled EMA and after reboot or
+an Android Stop; review stale-sensing warnings and retry. Review actual recent
+sample/coverage timestamps daily, not permissions alone or a successful status
+upload. Export backups regularly. Record/review missing intervals and define
+an acceptable coverage threshold before recruitment. If unattended recovery
+without reopening after reboot is a study requirement, it needs a separately
+implemented and device-tested background sensing architecture before rollout.
+
+Automated checks and build evidence are delivered alongside the APK. Physical
+phone installation, sensor behavior, OEM battery handling and a real 15-day
+run require your phone validation before participant distribution.

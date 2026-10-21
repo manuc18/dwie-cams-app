@@ -12,6 +12,9 @@ void main() {
   test(
     'CAMS notification initialization resolves a shipped Android icon',
     () async {
+      // CAMS configures its notification manager even when app-task notifications
+      // are disabled. Keep the real manager/plugin and replace only Android IPC.
+      // Android's plugin resolves a bare icon name in drawable, not mipmap.
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       AndroidFlutterLocalNotificationsPlugin.registerWith();
       final messenger =

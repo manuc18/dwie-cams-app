@@ -11,7 +11,7 @@ void main() {
   late FakeSensingService sensing;
   late AppController controller;
 
-  setUp(() async {
+  Future<void> createFixture() async {
     repository = MemoryStudyRepository();
     await repository.initialize();
     await repository.saveEnrollment(
@@ -41,88 +41,131 @@ void main() {
       appVersion: '1.0.0',
     );
     await controller.initialize();
-    addTearDown(controller.dispose);
-  });
+  }
 
   testWidgets('shows degraded permission states without blocking study', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(DwieApp(controller: controller));
-    await tester.pumpAndSettle();
+    await createFixture();
+    try {
+      await tester.pumpWidget(DwieApp(controller: controller));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Set up study access'), findsOneWidget);
-    expect(find.text('Allowed'), findsOneWidget);
-    expect(find.textContaining('coverage gap'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('permission-usageAccess')),
-      200,
-    );
-    expect(find.text('Needs setup'), findsNWidgets(2));
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
-    await tester.pumpAndSettle();
-    expect(find.text('Unavailable'), findsOneWidget);
-    expect(
-      find.widgetWithText(FilledButton, 'Continue with available collection'),
-      findsOneWidget,
-    );
+      expect(find.text('Set up study access'), findsOneWidget);
+      expect(find.text('Allowed'), findsOneWidget);
+      expect(find.textContaining('coverage gap'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('permission-usageAccess')),
+        200,
+      );
+      expect(find.text('Needs setup'), findsNWidgets(2));
+      await tester.drag(find.byType(ListView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(find.text('Unavailable'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'Continue with available collection'),
+        findsOneWidget,
+      );
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  testWidgets('refreshes settings when returning to initial setup', (
+    tester,
+  ) async {
+    await createFixture();
+    try {
+      await tester.pumpWidget(DwieApp(controller: controller));
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      sensing.permissions[PermissionKind.physicalActivity] =
+          PermissionState.allowed;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(
+        controller.permissions[PermissionKind.physicalActivity],
+        PermissionState.allowed,
+      );
+      expect(find.text('Allowed'), findsNWidgets(2));
+    } finally {
+      controller.dispose();
+    }
   });
 
   testWidgets('requests only the selected permission', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(DwieApp(controller: controller));
-    await tester.pumpAndSettle();
+    await createFixture();
+    try {
+      await tester.pumpWidget(DwieApp(controller: controller));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('permission-usageAccess')));
-    await tester.pump();
+      await tester.tap(find.byKey(const Key('permission-usageAccess')));
+      await tester.pump();
 
-    expect(sensing.requestedPermissions, <PermissionKind>[
-      PermissionKind.usageAccess,
-    ]);
+      expect(sensing.requestedPermissions, <PermissionKind>[
+        PermissionKind.usageAccess,
+      ]);
+    } finally {
+      controller.dispose();
+    }
   });
 
   testWidgets(
     'describes the Android battery action without promising exemption',
     (WidgetTester tester) async {
-      sensing.permissions[PermissionKind.batteryOptimization] =
-          PermissionState.needsSetup;
-      await controller.refreshPermissions();
-      await tester.pumpWidget(DwieApp(controller: controller));
-      await tester.pumpAndSettle();
+      await createFixture();
+      try {
+        sensing.permissions[PermissionKind.batteryOptimization] =
+            PermissionState.needsSetup;
+        await controller.refreshPermissions();
+        await tester.pumpWidget(DwieApp(controller: controller));
+        await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('permission-batteryOptimization')),
-        300,
-      );
-      expect(
-        find.textContaining('allow DWIE Study to run in the background'),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('permission-batteryOptimization')));
-      await tester.pump();
-      expect(sensing.requestedPermissions, <PermissionKind>[
-        PermissionKind.batteryOptimization,
-      ]);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('permission-batteryOptimization')),
+          300,
+        );
+        expect(
+          find.textContaining('allow DWIE Study to run in the background'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('permission-batteryOptimization')),
+        );
+        await tester.pump();
+        expect(sensing.requestedPermissions, <PermissionKind>[
+          PermissionKind.batteryOptimization,
+        ]);
+      } finally {
+        controller.dispose();
+      }
     },
   );
 
   testWidgets('continues to participant mode while required sensing waits', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(DwieApp(controller: controller));
-    await tester.pumpAndSettle();
+    await createFixture();
+    try {
+      await tester.pumpWidget(DwieApp(controller: controller));
+      await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(
-      find.widgetWithText(FilledButton, 'Continue with available collection'),
-      300,
-    );
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Continue with available collection'),
-    );
-    await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.widgetWithText(FilledButton, 'Continue with available collection'),
+        300,
+      );
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Continue with available collection'),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Today'), findsWidgets);
-    expect(controller.setupComplete, isTrue);
-    expect(sensing.isStarted, isFalse);
+      expect(find.text('Today'), findsWidgets);
+      expect(controller.setupComplete, isTrue);
+      expect(sensing.isStarted, isFalse);
+    } finally {
+      controller.dispose();
+    }
   });
 }

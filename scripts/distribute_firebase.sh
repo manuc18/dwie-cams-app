@@ -22,6 +22,8 @@ if [[ ! -f "$release_notes_file" ]]; then
   echo "Release notes file not found: $release_notes_file" >&2
   exit 2
 fi
+python3 "$repository_root/tool/verify_android_release.py" verify --root "$repository_root" \
+  --apk "$apk_path" --require-provenance
 if ! command -v firebase >/dev/null 2>&1; then
   echo "Firebase CLI is not installed or not on PATH." >&2
   exit 2

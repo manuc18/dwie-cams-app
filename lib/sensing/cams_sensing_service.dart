@@ -1,24 +1,20 @@
 import 'dart:async';
 
-import 'package:carp_apps_package/apps.dart';
 import 'package:carp_connectivity_package/connectivity.dart';
 import 'package:carp_core/carp_core.dart' hide Smartphone;
 import 'package:carp_mobile_sensing/carp_mobile_sensing.dart';
+import 'package:flutter_background/flutter_background.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../storage/study_repository.dart';
 import '../storage/reset_file_lease.dart';
 import '../study/study_models.dart';
 import 'android_study_bridge.dart';
+import 'app_usage_collector.dart';
 import 'sensing_service.dart';
-import 'sensing_write_drain.dart';
 
-/// Builds the local Phase 1 sensing protocol.
-///
-/// CARP's [PeriodicTrigger] fires immediately whenever sensing resumes and then
-/// once per period. [HistoricSamplingConfiguration.lastTime] is advanced by
-/// CARP after each successful measurement, so app-usage reads continue from
-/// the preceding checkpoint instead of repeatedly querying the same history.
+/// App usage is intentionally absent: Android daily usage buckets are not
+/// interval measurements. The consent-bounded event collector handles usage.
 SmartphoneStudyProtocol buildDwieProtocol(Enrollment enrollment) {
   final phone = Smartphone();
   final protocol = SmartphoneStudyProtocol(
@@ -30,7 +26,7 @@ SmartphoneStudyProtocol buildDwieProtocol(Enrollment enrollment) {
   protocol.addTaskControl(
     ImmediateTrigger(),
     BackgroundTask(
-      measures: <Measure>[
+      measures: [
         Measure(type: DeviceSamplingPackage.HEARTBEAT),
         Measure(type: DeviceSamplingPackage.BATTERY_STATE),
         Measure(type: DeviceSamplingPackage.SCREEN_EVENT),
@@ -40,53 +36,167 @@ SmartphoneStudyProtocol buildDwieProtocol(Enrollment enrollment) {
     ),
     phone,
   );
-  protocol.addTaskControl(
-    PeriodicTrigger(period: const Duration(minutes: 15)),
-    BackgroundTask(
-      measures: <Measure>[
-        Measure(
-          type: AppsSamplingPackage.APP_USAGE,
-          samplingConfiguration: HistoricSamplingConfiguration(
-            past: const Duration(minutes: 15),
-            future: Duration.zero,
-          ),
-        ),
-      ],
-    ),
-    phone,
-  );
   return protocol;
 }
 
-final class CamsSensingService implements SensingService {
+/// Runtime seam keeps native SDK lifecycle separate from mapping/persistence.
+abstract interface class CamsRuntime {
+  Future<void> configure();
+  Future<bool> enableBackground();
+  Future<void> disableBackground();
+  Future<Stream<Measurement>> openStudy(Enrollment enrollment);
+  Future<void> deploy();
+  void resume();
+  void pause();
+  Future<void> removeStudies();
+}
+
+final class _SdkRuntime implements CamsRuntime {
+  final SmartPhoneClientManager _client = SmartPhoneClientManager();
+  SmartphoneStudy? _study;
+  SmartphoneStudyController? _controller;
+  bool _backgroundInitialized = false;
+  bool _configured = false;
+  @override
+  Future<void> configure() async {
+    SamplingPackageRegistry().register(ConnectivitySamplingPackage());
+    await _client.configure(
+      enableNotifications: false,
+      enableBackgroundMode: false,
+      askForPermissions: false,
+    );
+    _configured = true;
+  }
+
+  @override
+  Future<bool> enableBackground() async {
+    _backgroundInitialized = await FlutterBackground.initialize(
+      androidConfig: const FlutterBackgroundAndroidConfig(
+        notificationTitle: 'DWIE Study is collecting',
+        notificationText: 'Your approved study sensors are active.',
+        notificationIcon: AndroidResource(
+          name: 'ic_launcher',
+          defType: 'drawable',
+        ),
+        enableWifiLock: false,
+        shouldRequestBatteryOptimizationsOff: false,
+      ),
+    );
+    if (!_backgroundInitialized) return false;
+    if (!await FlutterBackground.hasPermissions) return false;
+    return await FlutterBackground.enableBackgroundExecution();
+  }
+
+  @override
+  Future<void> disableBackground() async {
+    if (_backgroundInitialized) {
+      if (!await FlutterBackground.disableBackgroundExecution()) {
+        throw StateError('Background collection could not stop');
+      }
+    }
+  }
+
+  @override
+  Future<Stream<Measurement>> openStudy(Enrollment enrollment) async {
+    _study = await _client.addStudyFromProtocol(
+      buildDwieProtocol(enrollment),
+      enrollment.deploymentId,
+    );
+    _controller = _client.getStudyController(_study!);
+    return _controller!.measurements;
+  }
+
+  @override
+  Future<void> deploy() async {
+    final study = _study!;
+    final controller = _controller!;
+    final ready = Completer<ExecutorState>();
+    final subscription = controller.executor.stateEvents.listen((state) {
+      if (state != ExecutorState.Created && !ready.isCompleted) {
+        ready.complete(state);
+      }
+    });
+    try {
+      await _client.tryDeployment(
+        study.studyDeploymentId,
+        study.deviceRoleName,
+      );
+      final state = controller.executor.state == ExecutorState.Created
+          ? await ready.future.timeout(const Duration(seconds: 30))
+          : controller.executor.state;
+      if (state == ExecutorState.Undefined || state == ExecutorState.Disposed) {
+        throw StateError('Sensor deployment failed');
+      }
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
+  @override
+  void resume() => _controller?.resume();
+  @override
+  void pause() => _controller?.pause();
+  @override
+  Future<void> removeStudies() async {
+    if (!_configured) return;
+    for (final study in _client.studies.toList()) {
+      await _client.removeStudy(study.studyDeploymentId, study.deviceRoleName);
+    }
+    _study = null;
+    _controller = null;
+  }
+}
+
+final class CamsSensingService implements SensingService, SensingFlushService {
   CamsSensingService({
     required StudyRepository repository,
     required AndroidStudyBridge androidBridge,
     required String appVersion,
     required SensingIdProvider newId,
     this.sensingLeasePath,
+    CamsRuntime? runtime,
+    DateTime Function()? now,
+    AppUsageReader? usageReader,
   }) : _repository = repository,
        _androidBridge = androidBridge,
        _appVersion = appVersion,
-       _newId = newId;
-
+       _newId = newId,
+       _runtime = runtime ?? _SdkRuntime(),
+       _now = now ?? DateTime.now,
+       _usageReader = usageReader ?? androidBridge.readAppUsage;
+  final String? sensingLeasePath;
+  ResetFileLease? _sensingLease;
   final StudyRepository _repository;
   final AndroidStudyBridge _androidBridge;
   final String _appVersion;
   final SensingIdProvider _newId;
-  final String? sensingLeasePath;
-  ResetFileLease? _sensingLease;
-  late CamsMeasurementMapper _mapper;
-  final SmartPhoneClientManager _client = SmartPhoneClientManager();
-  final StreamController<CollectionHealth> _healthController =
-      StreamController<CollectionHealth>.broadcast();
-  StreamSubscription<Measurement>? _measurementSubscription;
-  bool _started = false;
-  bool _accepting = false;
-  final _writes = SensingWriteDrain();
-
+  final CamsRuntime _runtime;
+  final DateTime Function() _now;
+  final AppUsageReader _usageReader;
+  final _healthController = StreamController<CollectionHealth>.broadcast(
+    sync: true,
+  );
+  StreamSubscription<Measurement>? _subscription;
+  Future<void> _lifecycle = Future.value(), _writes = Future.value();
+  Object? _writeFailure;
+  CamsMeasurementMapper? _mapper;
+  Enrollment? _enrollment;
+  AppUsageCollector? _usage;
+  DateTime? _start, _end, _lastSample, _runStartedAt;
+  Timer? _usageTimer, _expiryTimer, _watchdog;
+  bool _accepting = false, _started = false, _paused = false, _closed = false;
+  String? _usageError;
+  final _diagnostics = <String>{};
   @override
   Stream<CollectionHealth> get health => _healthController.stream;
+  Future<void> _exclusive(Future<void> Function() action) {
+    final result = _lifecycle.then((_) => action());
+    _lifecycle = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
 
   @override
   Future<Map<PermissionKind, PermissionState>> permissionStates() async {
@@ -133,128 +243,355 @@ final class CamsSensingService implements SensingService {
   }
 
   @override
-  Future<void> start(Enrollment enrollment) async {
-    if (_started) {
-      await resume();
+  Future<void> start(Enrollment enrollment) =>
+      _exclusive(() => _startRun(enrollment));
+  Future<void> _startRun(Enrollment enrollment) async {
+    if (_closed) throw StateError('Sensing is disposed');
+    if (_started &&
+        (_now().toUtc().isBefore(_start!) || !_now().toUtc().isBefore(_end!))) {
+      await _stopRun();
       return;
     }
-    final leasePath = sensingLeasePath;
-    if (leasePath != null) _sensingLease ??= ResetFileLease.acquire(leasePath);
-    try {
-      await _startCollection(enrollment);
-    } on Object {
-      await _measurementSubscription?.cancel();
-      _measurementSubscription = null;
-      await _writes.drain();
-      _sensingLease?.close();
-      _sensingLease = null;
-      rethrow;
+    if (_started &&
+        _enrollment?.deploymentId == enrollment.deploymentId &&
+        _samplesStale) {
+      // A suspended SDK controller may no longer deliver its streams. Recreate
+      // it on resume/retry; never count the silent interval as observations.
+      _queueDiagnostic('sensing_stale');
+      await _stopRun();
     }
-  }
-
-  Future<void> _startCollection(Enrollment enrollment) async {
-    SamplingPackageRegistry().register(AppsSamplingPackage());
-    SamplingPackageRegistry().register(ConnectivitySamplingPackage());
+    if (_started && _enrollment?.deploymentId == enrollment.deploymentId) {
+      if (!await _runtime.enableBackground()) {
+        _signal('background_enable_failed');
+        throw StateError('Background unavailable');
+      }
+      _accepting = true;
+      _paused = false;
+      _runtime.resume();
+      _scheduleTimers();
+      await _collectUsage();
+      _report();
+      return;
+    }
+    if (_started) await _stopRun();
+    final protocol =
+        await _repository.loadProtocol() ?? const StudyProtocolConfig.phase1();
+    final day = enrollment.labDate;
+    final scheduledStart = DateTime(
+      day.year,
+      day.month,
+      day.day - protocol.baselineDays,
+    ).toUtc();
+    _start = enrollment.enrolledAt.isAfter(scheduledStart)
+        ? enrollment.enrolledAt.toUtc()
+        : scheduledStart;
+    _end = DateTime(
+      day.year,
+      day.month,
+      day.day + protocol.followUpDays + 1,
+    ).toUtc();
+    final clock = _now().toUtc();
+    if (clock.isBefore(_start!) || !clock.isBefore(_end!)) return;
+    _enrollment = enrollment;
+    _runStartedAt = _now().toUtc();
+    _diagnostics.clear();
+    _lastSample = null;
+    _writeFailure = null;
+    _usageError = null;
     _mapper = CamsMeasurementMapper(
       enrollment: enrollment,
       appVersion: _appVersion,
       appCategoryLookup: _androidBridge,
       newId: _newId,
     );
-    await _client.configure(
-      enableNotifications: false,
-      enableBackgroundMode: true,
-      askForPermissions: false,
-      backgroundNotificationTitle: 'DWIE Study is collecting',
-      backgroundNotificationText: 'Your approved study sensors are active.',
+    _usage = AppUsageCollector(
+      repository: _repository,
+      enrollment: enrollment,
+      appVersion: _appVersion,
+      reader: _usageReader,
+      start: _start!,
+      end: _end!,
+      now: _now,
     );
+    try {
+      final leasePath = sensingLeasePath;
+      if (leasePath != null) {
+        _sensingLease ??= ResetFileLease.acquire(leasePath);
+      }
+      await _runtime.configure();
+      // Remove all restored SDK studies; none may keep sampling under a new ID.
+      await _runtime.removeStudies();
+      if (!await _runtime.enableBackground()) {
+        throw StateError('Background unavailable');
+      }
+      final stream = await _runtime.openStudy(enrollment);
+      _accepting = true;
+      _subscription = stream.listen(
+        _accept,
+        onError: (Object _, StackTrace _) {
+          _queueDiagnostic('sensor_stream_error');
+          _signal('sensor_stream_error');
+        },
+      );
+      await _runtime.deploy();
+      _started = true;
+      _paused = false;
+      _runtime.resume();
+      _scheduleTimers();
+      await _collectUsage();
+      _report();
+    } on Object {
+      _accepting = false;
+      await _subscription?.cancel();
+      _subscription = null;
+      await _writes;
+      await _cleanupRuntime();
+      _signal('background_or_deployment_failed');
+      rethrow;
+    }
+  }
 
-    final protocol = buildDwieProtocol(enrollment);
-    final phone = protocol.primaryDevice as Smartphone;
+  void _accept(Measurement measurement) {
+    if (!_accepting) return;
+    final mapper = _mapper!;
+    _writes = _writes
+        .then((_) async {
+          final time = DateTime.fromMicrosecondsSinceEpoch(
+            measurement.sensorStartTime,
+            isUtc: true,
+          );
+          if (time.isBefore(_start!) || !time.isBefore(_end!)) return;
+          if (time.isAfter(_now().toUtc().add(const Duration(minutes: 5)))) {
+            await _recordDiagnostic('future_measurement');
+            return;
+          }
+          final result = await mapper.map(
+            measurement.toJson().cast<String, Object?>(),
+          );
+          if (result.ignoredReason != null) {
+            if (result.ignoredReason != 'unsupported_type') {
+              await _recordDiagnostic(result.ignoredReason!);
+            }
+            return;
+          }
+          for (final event in result.events) {
+            await _repository.append(event);
+          }
+          if (result.events.isNotEmpty) {
+            final sample = result.events.last.sourceTime.utcTimestamp;
+            if (_lastSample == null || sample.isAfter(_lastSample!)) {
+              _lastSample = sample;
+            }
+            _report();
+          }
+        })
+        .catchError((Object error, StackTrace stack) {
+          _writeFailure = error;
+          _signal('sensing_storage_failed');
+        });
+  }
 
-    var study = _client.getStudy(enrollment.deploymentId, phone.roleName);
-    study ??= await _client.addStudyFromProtocol(
-      protocol,
-      enrollment.deploymentId,
-    );
-    await _client.tryDeployment(study.studyDeploymentId, study.deviceRoleName);
-    _accepting = true;
-    _measurementSubscription = _client.measurements.listen(
-      (Measurement measurement) {
-        if (!_accepting) return;
-        unawaited(_writes.track(_processMeasurement(measurement)));
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        _healthController.add(
-          CollectionHealth(
-            state: CollectionHealthState.attentionNeeded,
-            message: error.toString(),
-          ),
-        );
-      },
-    );
-    _client.resume();
-    _started = true;
-    _healthController.add(
-      const CollectionHealth(state: CollectionHealthState.collecting),
+  Future<void> _recordDiagnostic(String code) async {
+    if (!_diagnostics.add(code) || _enrollment == null) return;
+    await _repository.append(
+      StudyEvent.create(
+        id: _newId(),
+        enrollment: _enrollment!,
+        type: EventType.collectionHealth,
+        sourceTime: SourceTimestamp.fromDateTime(_now()),
+        appVersion: _appVersion,
+        payload: {
+          'status': 'diagnostic',
+          'code': code,
+          'state': 'attentionNeeded',
+        },
+      ),
     );
   }
 
-  Future<void> _processMeasurement(Measurement measurement) async {
+  void _queueDiagnostic(String code) {
+    _writes = _writes.then((_) => _recordDiagnostic(code)).catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      _writeFailure = error;
+      _signal('sensing_storage_failed');
+    });
+  }
+
+  Future<void> _collectUsage() async {
+    final usage = _usage;
+    if (usage == null) return;
     try {
-      final result = await _mapper.map(
-        measurement.toJson().cast<String, Object?>(),
-      );
-      for (final event in result.events) {
-        await _repository.append(event);
-      }
-      if (result.events.isNotEmpty) {
-        _healthController.add(
-          CollectionHealth(
-            state: CollectionHealthState.collecting,
-            lastSampleAt: result.events.last.sourceTime.utcTimestamp,
-          ),
-        );
-      }
-    } on Object catch (error) {
+      await usage.collect();
+      _usageError = null;
+    } on Object {
+      _usageError = 'app_usage_unavailable';
+      _queueDiagnostic(_usageError!);
+      _signal(_usageError!);
+    }
+  }
+
+  bool get _samplesStale {
+    final last = _lastSample ?? _runStartedAt;
+    if (last == null) return false;
+    final threshold = _lastSample == null
+        ? const Duration(minutes: 2)
+        : const Duration(minutes: 30);
+    return _now().toUtc().difference(last) > threshold;
+  }
+
+  void _report() {
+    if (_closed) return;
+    if (_writeFailure != null) {
+      _signal('sensing_storage_failed');
+      return;
+    }
+    if (_usageError != null) {
+      _signal(_usageError!);
+      return;
+    }
+    final sample = _lastSample;
+    final stale = _samplesStale;
+    _healthController.add(
+      CollectionHealth(
+        state: stale
+            ? CollectionHealthState.attentionNeeded
+            : sample == null
+            ? CollectionHealthState.notStarted
+            : CollectionHealthState.collecting,
+        lastSampleAt: sample,
+        code: stale
+            ? 'sensing_stale'
+            : sample == null
+            ? 'awaiting_sample'
+            : null,
+      ),
+    );
+  }
+
+  void _signal(String code) {
+    if (!_closed) {
       _healthController.add(
         CollectionHealth(
           state: CollectionHealthState.attentionNeeded,
-          message: error.toString(),
+          lastSampleAt: _lastSample,
+          code: code,
         ),
       );
     }
   }
 
-  @override
-  Future<void> pause() async {
-    _client.pause();
+  void _scheduleTimers() {
+    _usageTimer ??= Timer.periodic(const Duration(minutes: 15), (_) {
+      unawaited(_collectUsage());
+    });
+    _watchdog ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!_now().toUtc().isBefore(_end!)) {
+        unawaited(
+          stop().catchError((Object _, StackTrace _) {
+            _signal('sensing_stop_failed');
+          }),
+        );
+        return;
+      }
+      _report();
+    });
+    _expiryTimer?.cancel();
+    final delay = _end!.difference(_now().toUtc());
+    _expiryTimer = Timer(delay.isNegative ? Duration.zero : delay, () {
+      unawaited(
+        stop().catchError((Object _, StackTrace _) {
+          _signal('sensing_stop_failed');
+        }),
+      );
+    });
+  }
+
+  void _cancelTimers() {
+    _usageTimer?.cancel();
+    _usageTimer = null;
+    _watchdog?.cancel();
+    _watchdog = null;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
   }
 
   @override
-  Future<void> resume() async {
-    _client.resume();
+  Future<void> flush() async {
+    await _lifecycle;
+    if (_started && !_paused) await _collectUsage();
+    await _usage?.flush();
+    await _writes;
+    if (_writeFailure != null) {
+      throw StateError('Sensing writes could not be saved');
+    }
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> pause() => _exclusive(() async {
+    if (!_started) return;
     _accepting = false;
-    _client.pause();
-    await _measurementSubscription?.cancel();
-    _measurementSubscription = null;
-    await _writes.drain();
-    _sensingLease?.close();
-    _sensingLease = null;
-    _started = false;
-    _healthController.add(
-      const CollectionHealth(state: CollectionHealthState.stopped),
-    );
+    _runtime.pause();
+    _cancelTimers();
+    await _collectUsage();
+    await _writes;
+    await _runtime.disableBackground();
+    _paused = true;
+  });
+  @override
+  Future<void> resume() => _exclusive(() async {
+    if (_enrollment != null) await _startRun(_enrollment!);
+  });
+  @override
+  Future<void> stop() => _exclusive(_stopRun);
+  Future<void> _stopRun() async {
+    _accepting = false;
+    _cancelTimers();
+    _runtime.pause();
+    await _subscription?.cancel();
+    _subscription = null;
+    try {
+      if (_started) await _collectUsage();
+      await _usage?.flush();
+      await _writes;
+    } finally {
+      await _cleanupRuntime();
+      if (!_closed) {
+        _healthController.add(
+          CollectionHealth(
+            state: CollectionHealthState.stopped,
+            lastSampleAt: _lastSample,
+          ),
+        );
+      }
+    }
+    if (_writeFailure != null) {
+      throw StateError('Sensing writes could not be saved');
+    }
+  }
+
+  Future<void> _cleanupRuntime() async {
+    try {
+      await _runtime.removeStudies();
+    } finally {
+      try {
+        await _runtime.disableBackground();
+      } finally {
+        _started = false;
+        _paused = false;
+        _accepting = false;
+        _sensingLease?.close();
+        _sensingLease = null;
+      }
+    }
   }
 
   @override
   Future<void> dispose() async {
+    if (_closed) return;
     await stop();
-    _client.dispose();
+    _closed = true;
     await _healthController.close();
   }
 }

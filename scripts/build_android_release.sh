@@ -29,14 +29,22 @@ fi
 "$flutter_bin" analyze
 "$flutter_bin" test
 "$dart_bin" tool/prepare_android_release.dart
+apk_path="$repository_root/build/app/outputs/flutter-apk/app-release.apk"
+rm -f "$apk_path" "$apk_path.provenance.json"
+source_snapshot="$(mktemp "${TMPDIR:-/tmp}/dwie-release-source.XXXXXX")"
+trap 'rm -f "$source_snapshot"' EXIT
+python3 tool/verify_android_release.py snapshot --output "$source_snapshot" \
+  --sync-mode "$sync_mode" --sync-endpoint "$sync_endpoint"
 "$flutter_bin" build apk --release --no-pub \
   "--dart-define=DWIE_SYNC_MODE=$sync_mode" \
   "--dart-define=DWIE_SYNC_ENDPOINT=$sync_endpoint"
 
-apk_path="$repository_root/build/app/outputs/flutter-apk/app-release.apk"
 if [[ ! -f "$apk_path" ]]; then
   echo "Release build completed without producing $apk_path" >&2
   exit 3
 fi
 
+python3 tool/verify_android_release.py verify --apk "$apk_path" \
+  --source-snapshot "$source_snapshot" \
+  --sync-mode "$sync_mode" --sync-endpoint "$sync_endpoint"
 echo "Signed release APK: $apk_path"

@@ -21,7 +21,6 @@ void main() {
         sensing: FakeSensingService(),
       );
       await controller.initialize();
-      addTearDown(controller.shutdown);
       await tester.pumpWidget(
         MaterialApp(
           home: ResearcherScreen(
@@ -58,7 +57,6 @@ void main() {
         sensing: FakeSensingService(),
       );
       await controller.initialize();
-      addTearDown(controller.shutdown);
       final before = await controller.repositorySnapshot();
       final client = _PairingClient(PairingStore(MemorySecureKeyStore()));
       await tester.pumpWidget(
@@ -108,7 +106,6 @@ void main() {
   ) async {
     final controller = await enrolledController(sensing: FakeSensingService());
     await controller.initialize();
-    addTearDown(controller.shutdown);
     final client = _PairingClient(PairingStore(MemorySecureKeyStore()))
       ..reject = true;
     await tester.pumpWidget(

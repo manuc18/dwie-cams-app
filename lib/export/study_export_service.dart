@@ -1073,7 +1073,7 @@ final class StudyExportService implements StudyExporter {
         'tables/sensing_daily.csv',
         'feature_version',
         'Version of the deterministic sensing feature algorithm',
-        'sensing-features-v1',
+        'sensing-features-v2',
       ],
       <String>[
         'tables/sensing_daily.csv',
@@ -1084,14 +1084,38 @@ final class StudyExportService implements StudyExporter {
       <String>[
         'tables/sensing_daily.csv',
         'screen_walking_proxy_seconds',
-        'Screen-on overlap with intervals containing positive step deltas; proxy, not verified walking',
-        'seconds',
+        'Unsupported: cumulative step samples do not establish walking intervals',
+        'null; screen_walking_proxy_supported is false',
       ],
       <String>[
         'tables/sensing_daily.csv',
         'app_*_proportion',
         'Broad category seconds divided by total categorized app-use seconds',
         '0-1; null when total is zero',
+      ],
+      <String>[
+        'tables/sensing.csv',
+        'usage_provenance',
+        'Only android_usage_events_v2 intervals contribute to derived app-use totals; legacy aggregate rows remain raw only',
+        'android_usage_events_v2',
+      ],
+      <String>[
+        'tables/sensing_daily.csv',
+        'app_usage_total_seconds',
+        'Observed foreground subtotal; zero requires an observed checkpoint. Missing or unverifiable data stays null',
+        'seconds; assess app_coverage_state before comparing totals',
+      ],
+      <String>[
+        'tables/sensing_coverage.csv',
+        'screen_gap_count, app_unverifiable_interval_count, app_overlapping_interval_count',
+        'Rejected or uncertain intervals excluded from duration totals',
+        'count; long screen intervals require a continuous heartbeat chain',
+      ],
+      <String>[
+        'tables/sensing_coverage.csv',
+        'step_unallocated_delta and step_hourly_unallocated_delta',
+        'Step deltas that cannot be safely assigned across dates or hours; reset baselines and gaps are excluded',
+        'steps; absence of paired samples is null, not zero',
       ],
       <String>[
         'tables/sensing_hourly.csv',

@@ -56,7 +56,7 @@ void main() {
         ),
       );
       await first.shutdown();
-      final countBeforeRestart = (await repository.events()).length;
+      final beforeRestart = await repository.events();
 
       final recoveredSensing = FakeSensingService();
       final recovered = build(recoveredSensing);
@@ -69,7 +69,25 @@ void main() {
       });
       expect(recovered.setupComplete, isTrue);
       expect(recoveredSensing.isStarted, isTrue);
-      expect((await repository.events()).length, countBeforeRestart);
+      final afterRestart = (await recovered.repositorySnapshot()).events;
+      expect(
+        afterRestart.map((event) => event.id),
+        containsAll(beforeRestart.map((event) => event.id)),
+      );
+      bool isStudyResponse(StudyEvent event) =>
+          event.type != EventType.collectionHealth &&
+          event.type != EventType.permissionChanged;
+      expect(
+        afterRestart
+            .where(isStudyResponse)
+            .map((event) => event.toJson())
+            .toList(),
+        beforeRestart
+            .where(isStudyResponse)
+            .map((event) => event.toJson())
+            .toList(),
+      );
+      await recovered.shutdown();
     },
   );
 }

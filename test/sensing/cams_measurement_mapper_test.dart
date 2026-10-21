@@ -109,50 +109,31 @@ void main() {
     },
   );
 
-  test('aggregates app usage by category and drops identity fields', () async {
-    final result = await mapper.map(<String, Object?>{
-      'sensorStartTime': 1,
-      'data': <String, Object?>{
-        '__type': 'dk.cachet.carp.appusage',
-        'start': '2026-11-30T08:15:00.000Z',
-        'end': '2026-12-01T08:15:00.000Z',
-        'usage': <String, Object?>{
-          'com.example.social': <String, Object?>{
-            'name': 'Private app name',
-            'packageName': 'com.example.social',
-            'usage': 420000000,
-            'lastForeground': '2026-12-01T08:10:00.000',
+  test(
+    'rejects legacy daily-bucket app usage instead of mislabelling intervals',
+    () async {
+      final result = await mapper.map(<String, Object?>{
+        'sensorStartTime': 1,
+        'data': <String, Object?>{
+          '__type': 'dk.cachet.carp.appusage',
+          'start': '2026-11-30T08:15:00.000Z',
+          'end': '2026-12-01T08:15:00.000Z',
+          'usage': <String, Object?>{
+            'com.example.social': <String, Object?>{
+              'name': 'Private app name',
+              'packageName': 'com.example.social',
+              'usage': 420000000,
+              'lastForeground': '2026-12-01T08:10:00.000',
+            },
           },
         },
-      },
-    });
+      });
 
-    expect(categories.requestedPackages, <String>['com.example.social']);
-    expect(result.events, hasLength(1));
-    expect(result.events.single.type, EventType.appUsage);
-    expect(result.events.single.payload, <String, Object?>{
-      'category': 'social',
-      'duration_seconds': 420,
-      'interval_start': '2026-11-30T08:15:00.000Z',
-      'interval_end': '2026-12-01T08:15:00.000Z',
-      'interval_key':
-          '${DateTime.parse('2026-11-30T08:15:00.000Z').microsecondsSinceEpoch}:'
-          '${DateTime.parse('2026-12-01T08:15:00.000Z').microsecondsSinceEpoch}:'
-          'social',
-    });
-    expect(
-      result.events.single.toJson().toString(),
-      isNot(contains('example')),
-    );
-    expect(
-      result.events.single.toJson().toString(),
-      isNot(contains('Private')),
-    );
-    expect(
-      result.events.single.toJson().toString(),
-      isNot(contains('lastForeground')),
-    );
-  });
+      expect(categories.requestedPackages, isEmpty);
+      expect(result.events, isEmpty);
+      expect(result.ignoredReason, 'legacy_app_usage_disabled');
+    },
+  );
 
   test('ignores malformed and non-positive app usage intervals', () async {
     Future<CamsMappingResult> mapInterval(String start, String end) =>

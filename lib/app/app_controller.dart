@@ -53,6 +53,23 @@ final class AppController extends ChangeNotifier {
   Future<void>? _collectionStart;
   Timer? _completionTimer;
   Future<void>? _completionQueue;
+  Future<void> _backgroundWork = Future<void>.value();
+  Future<void>? _shutdownWork, _localResetWork;
+  Future<void> _diagnosticWrites = Future<void>.value();
+  final List<StudyEvent> _pendingDiagnostics = <StudyEvent>[];
+  Object? _diagnosticWriteError;
+  String? _lastDiagnosticKey;
+  bool _resetRequested = false,
+      _disposed = false,
+      _collectionWasStarted = false;
+  int _generation = 0, _healthRevision = 0;
+
+  bool get _backgroundBlocked =>
+      _resetting ||
+      _resetRequested ||
+      _shuttingDown ||
+      _shutdownWork != null ||
+      _disposed;
 
   bool isInitialized = false;
   bool isBusy = false;
@@ -91,7 +108,7 @@ final class AppController extends ChangeNotifier {
   }
 
   Future<void> initializeCore() async {
-    if (isInitialized) return;
+    if (_backgroundBlocked || isInitialized) return;
     await _repository.initialize();
     enrollment = await _repository.loadEnrollment();
     protocol =
@@ -121,16 +138,33 @@ final class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> initializeBackgroundServices() async {
+  Future<void> initializeBackgroundServices() => _queueBackgroundWork(() async {
     _completionTimer ??= Timer.periodic(completionCheckInterval, (_) {
       unawaited(_completeStudyIfDue());
     });
     await _refreshPermissionsSafely();
     await retryCollection();
-    if (engine?.snapshot.isComplete == true) await _sensingService.stop();
+    if (engine?.snapshot.isComplete == true) {
+      await _sensingService.stop();
+      _collectionWasStarted = false;
+    }
     await _synchronizeNotificationsSafely();
     await refreshStatusSync();
     unawaited(refreshFinalArchive());
+  });
+
+  Future<void> _queueBackgroundWork(Future<void> Function() action) {
+    if (_backgroundBlocked) return Future<void>.value();
+    final generation = _generation;
+    final result = _backgroundWork.then((_) async {
+      if (generation != _generation || _disposed) return;
+      await action();
+    });
+    _backgroundWork = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
   }
 
   Future<void> retryCollection() =>
@@ -140,28 +174,54 @@ final class AppController extends ChangeNotifier {
 
   Future<void> _startCollectionSafely() async {
     final activeEnrollment = enrollment;
-    if (activeEnrollment == null || !setupComplete || !_isStudyActive()) {
+    if (_backgroundBlocked ||
+        activeEnrollment == null ||
+        !setupComplete ||
+        !_isStudyActive()) {
       return;
     }
     final prerequisiteGuidance = _requiredSensingPrerequisiteGuidance();
     if (prerequisiteGuidance != null) {
-      collectionHealth = prerequisiteGuidance;
-      notifyListeners();
+      if (_collectionWasStarted) {
+        try {
+          await _sensingService.stop();
+          _collectionWasStarted = false;
+        } on Object {
+          _setCollectionHealth(
+            const CollectionHealth(
+              state: CollectionHealthState.attentionNeeded,
+              code: 'sensing_stop_failed',
+            ),
+          );
+        }
+      }
+      _setCollectionHealth(prerequisiteGuidance);
       return;
     }
     try {
+      final revision = _healthRevision;
       await _sensingService.start(activeEnrollment);
-      collectionHealth = _healthWithPermissionGuidance(
-        const CollectionHealth(state: CollectionHealthState.collecting),
-      );
-      notifyListeners();
+      _collectionWasStarted = true;
+      // A service can report a sample or a failure before start completes.
+      if (_healthRevision == revision) {
+        _setCollectionHealth(
+          _healthWithPermissionGuidance(
+            CollectionHealth(
+              state: CollectionHealthState.collecting,
+              lastSampleAt: collectionHealth.lastSampleAt,
+            ),
+          ),
+        );
+      }
     } on Object {
-      collectionHealth = const CollectionHealth(
-        state: CollectionHealthState.attentionNeeded,
-        code: 'foreground_service_start_failed',
-        message: 'Background collection could not start. Tap Retry in Status.',
+      _setCollectionHealth(
+        const CollectionHealth(
+          state: CollectionHealthState.attentionNeeded,
+          code: 'foreground_service_start_failed',
+          message:
+              'Background collection could not start. Tap Retry in Status.',
+        ),
       );
-      notifyListeners();
     }
   }
 
@@ -193,52 +253,68 @@ final class AppController extends ChangeNotifier {
   }
 
   Future<void> requestPermission(PermissionKind permission) async {
+    if (_backgroundBlocked) return;
     await _sensingService.request(permission);
     await refreshPermissions();
-    final activeEnrollment = enrollment;
-    if (activeEnrollment != null) {
-      await _repository.append(
-        StudyEvent.create(
-          id: _newId(),
-          enrollment: activeEnrollment,
-          type: EventType.permissionChanged,
-          sourceTime: _now(),
-          appVersion: appVersion,
-          payload: <String, Object?>{
-            'permission': permission.name,
-            'state': permissions[permission]?.name ?? 'unavailable',
-          },
-        ),
-      );
-    }
-    notifyListeners();
   }
 
   Future<void> refreshPermissions() async {
-    permissions = await _sensingService.permissionStates();
-    notifyListeners();
+    if (_backgroundBlocked) return;
+    final refreshed = await _sensingService.permissionStates();
+    _updatePermissionStates(refreshed);
     await refreshStatusSync();
+  }
+
+  void _updatePermissionStates(Map<PermissionKind, PermissionState> refreshed) {
+    final activeEnrollment = enrollment;
+    if (activeEnrollment != null) {
+      for (final entry in refreshed.entries) {
+        if (permissions[entry.key] == entry.value) continue;
+        _queueDiagnostic(
+          StudyEvent.create(
+            id: _newId(),
+            enrollment: activeEnrollment,
+            type: EventType.permissionChanged,
+            sourceTime: _now(),
+            appVersion: appVersion,
+            payload: <String, Object?>{
+              'permission': entry.key.name,
+              'state': entry.value.name,
+            },
+          ),
+        );
+      }
+    }
+    permissions = refreshed;
+    notifyListeners();
   }
 
   Future<void> _refreshPermissionsSafely() async {
     try {
       await refreshPermissions();
     } on Object {
-      collectionHealth = const CollectionHealth(
-        state: CollectionHealthState.attentionNeeded,
-        code: 'permission_status_unavailable',
-        message: 'Collection permissions could not be checked.',
+      _updatePermissionStates(<PermissionKind, PermissionState>{
+        for (final kind in PermissionKind.values)
+          kind: PermissionState.unavailable,
+      });
+      _setCollectionHealth(
+        const CollectionHealth(
+          state: CollectionHealthState.attentionNeeded,
+          code: 'permission_status_unavailable',
+          message: 'Collection permissions could not be checked.',
+        ),
       );
-      notifyListeners();
     }
   }
 
   Future<void> completeSetup() async {
+    if (_backgroundBlocked) return;
     final activeEnrollment = enrollment;
     if (activeEnrollment == null || setupComplete) {
       return;
     }
     await _runBusy(() async {
+      await _refreshPermissionsSafely();
       await _repository.append(
         StudyEvent.create(
           id: _newId(),
@@ -377,9 +453,34 @@ final class AppController extends ChangeNotifier {
       ) ??
       <int, int>{};
 
-  Future<RepositorySnapshot> repositorySnapshot() => _repository.snapshot();
+  Future<RepositorySnapshot> repositorySnapshot() async {
+    await _flushSensingAndDiagnostics();
+    return _repository.snapshot();
+  }
 
-  Future<void> onAppResumed() async {
+  Future<void> _flushSensingAndDiagnostics() async {
+    if (_sensingService case final SensingFlushService service) {
+      await service.flush();
+    }
+    await _flushDiagnostics();
+  }
+
+  Future<void> _flushDiagnostics() async {
+    await _diagnosticWrites;
+    if (_pendingDiagnostics.isNotEmpty) {
+      _diagnosticWrites = _diagnosticWrites.then(
+        (_) => _writePendingDiagnostics(),
+      );
+      await _diagnosticWrites;
+    }
+    if (_diagnosticWriteError != null) {
+      throw StateError('Collection diagnostics could not be saved.');
+    }
+  }
+
+  Future<void> onAppResumed() => _queueBackgroundWork(_resumeBackgroundWork);
+
+  Future<void> _resumeBackgroundWork() async {
     final activeEngine = engine;
     if (activeEngine == null) return;
     await _refreshPermissionsSafely();
@@ -393,6 +494,7 @@ final class AppController extends ChangeNotifier {
     } else if (activeEngine.snapshot.isComplete &&
         collectionHealth.state != CollectionHealthState.stopped) {
       await _sensingService.stop();
+      _collectionWasStarted = false;
     }
     await _synchronizeNotificationsSafely();
     await refreshStatusSync();
@@ -400,8 +502,34 @@ final class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> archiveAndReset() async {
+  Future<String> archiveAndReset() {
+    if (_backgroundBlocked) {
+      return Future<String>.error(
+        StateError('Study lifecycle is already changing.'),
+      );
+    }
+    _resetRequested = true;
+    _generation += 1;
+    final result = _archiveAndReset();
+    _localResetWork = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<String> _archiveAndReset() async {
+    try {
+      return await _performArchiveAndReset();
+    } finally {
+      _resetRequested = false;
+    }
+  }
+
+  Future<String> _performArchiveAndReset() async {
     late String archivePath;
+    await _backgroundWork;
+    await _collectionStart;
     await _completeStudyIfDue();
     _resetting = true;
     await _completionQueue;
@@ -421,7 +549,11 @@ final class AppController extends ChangeNotifier {
         }
         await statusSync?.outbox.ensureNoPendingStatus();
         await _sensingService.stop();
+        _collectionWasStarted = false;
+        await _flushSensingAndDiagnostics();
         archivePath = await _repository.archiveAndReset();
+        _lastDiagnosticKey = null;
+        permissions = <PermissionKind, PermissionState>{};
         await statusSync?.pairingStore.clear();
         syncResult = SyncResult.notPaired;
         lastArchivePath = archivePath;
@@ -485,20 +617,82 @@ final class AppController extends ChangeNotifier {
   }
 
   void _onCollectionHealth(CollectionHealth health) {
+    if (_disposed) return;
     // Measurements wake this path even if a suspended runtime delayed its timer.
     unawaited(_completeStudyIfDue());
+    _setCollectionHealth(
+      health.state == CollectionHealthState.attentionNeeded
+          ? CollectionHealth(
+              state: health.state,
+              lastSampleAt: health.lastSampleAt,
+              code: health.code ?? 'sensing_reported_attention',
+              message: 'Background collection needs attention.',
+            )
+          : _healthWithPermissionGuidance(health),
+    );
+  }
+
+  void _setCollectionHealth(CollectionHealth health) {
+    if (_disposed) return;
     final previousState = collectionHealth.state;
-    collectionHealth = health.state == CollectionHealthState.attentionNeeded
-        ? CollectionHealth(
-            state: health.state,
-            lastSampleAt: health.lastSampleAt,
-            code: health.code ?? 'sensing_reported_attention',
-            message: 'Background collection needs attention.',
-          )
-        : _healthWithPermissionGuidance(health);
+    collectionHealth = health;
+    _healthRevision += 1;
+    final activeEnrollment = enrollment;
+    if (activeEnrollment != null &&
+        health.state != CollectionHealthState.notStarted) {
+      final rawCode = health.code;
+      final code =
+          rawCode != null && RegExp(r'^[a-z][a-z0-9_]{0,63}$').hasMatch(rawCode)
+          ? rawCode
+          : health.state == CollectionHealthState.attentionNeeded
+          ? 'sensing_reported_attention'
+          : health.state.name;
+      final key = '${activeEnrollment.deploymentId}:${health.state.name}:$code';
+      if (_lastDiagnosticKey != key) {
+        _lastDiagnosticKey = key;
+        _queueDiagnostic(
+          StudyEvent.create(
+            id: _newId(),
+            enrollment: activeEnrollment,
+            type: EventType.collectionHealth,
+            sourceTime: _now(),
+            appVersion: appVersion,
+            payload: <String, Object?>{
+              'status': 'diagnostic',
+              'state': health.state.name,
+              'code': code,
+            },
+          ),
+        );
+      }
+    }
     notifyListeners();
     if (previousState != collectionHealth.state && _completionQueue == null) {
       unawaited(refreshStatusSync());
+    }
+  }
+
+  void _queueDiagnostic(StudyEvent event) {
+    _pendingDiagnostics.add(event);
+    _diagnosticWrites = _diagnosticWrites.then(
+      (_) => _writePendingDiagnostics(),
+    );
+  }
+
+  Future<void> _writePendingDiagnostics() async {
+    while (_pendingDiagnostics.isNotEmpty) {
+      try {
+        await _repository.append(_pendingDiagnostics.first);
+        _pendingDiagnostics.removeAt(0);
+      } on Object catch (error) {
+        _diagnosticWriteError = error;
+        errorMessage = 'Collection diagnostics could not be saved.';
+        return;
+      }
+    }
+    _diagnosticWriteError = null;
+    if (errorMessage == 'Collection diagnostics could not be saved.') {
+      errorMessage = null;
     }
   }
 
@@ -527,6 +721,16 @@ final class AppController extends ChangeNotifier {
   }
 
   CollectionHealth? _requiredSensingPrerequisiteGuidance() {
+    if (permissions[PermissionKind.physicalActivity] ==
+            PermissionState.unavailable ||
+        permissions[PermissionKind.batteryOptimization] ==
+            PermissionState.unavailable) {
+      return const CollectionHealth(
+        state: CollectionHealthState.attentionNeeded,
+        code: 'permission_status_unavailable',
+        message: 'Collection permissions could not be checked.',
+      );
+    }
     if (permissions[PermissionKind.physicalActivity] !=
         PermissionState.allowed) {
       return CollectionHealth(
@@ -562,15 +766,22 @@ final class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> shutdown() async {
+  Future<void> shutdown() => _shutdownWork ??= _shutdown();
+
+  Future<void> _shutdown() async {
+    _generation += 1;
+    await _localResetWork;
     _shuttingDown = true;
     _completionTimer?.cancel();
+    await _backgroundWork;
+    await _collectionStart;
     await _completionQueue;
     await _syncQueue;
     await _archiveQueue;
     await statusSync?.flushPending();
-    await _healthSubscription?.cancel();
     await _sensingService.dispose();
+    await _healthSubscription?.cancel();
+    await _flushSensingAndDiagnostics();
     await _repository.close();
   }
 
@@ -611,13 +822,21 @@ final class AppController extends ChangeNotifier {
       return Future<void>.value();
     }
     return _archiveQueue ??= (() async {
-      final prepared = await archive.prepareIfComplete();
-      final result = prepared == FinalArchiveState.pending
-          ? await archive.uploadPending()
-          : prepared;
-      if (!_resetting && !_shuttingDown) {
-        finalArchiveState = result;
-        notifyListeners();
+      try {
+        await _flushDiagnostics();
+        final prepared = await archive.prepareIfComplete();
+        final result = prepared == FinalArchiveState.pending
+            ? await archive.uploadPending()
+            : prepared;
+        if (!_resetting && !_shuttingDown) {
+          finalArchiveState = result;
+          notifyListeners();
+        }
+      } on Object {
+        if (!_resetting && !_shuttingDown) {
+          finalArchiveState = FinalArchiveState.needsAttention;
+          notifyListeners();
+        }
       }
     })().whenComplete(() => _archiveQueue = null);
   }
@@ -638,6 +857,8 @@ final class AppController extends ChangeNotifier {
         }
         await _collectionStart;
         await _sensingService.stop();
+        _collectionWasStarted = false;
+        await _flushSensingAndDiagnostics();
         final outbox = finalArchive?.outbox;
         final resetLease = outbox?.acquire();
         try {
@@ -651,9 +872,10 @@ final class AppController extends ChangeNotifier {
         } finally {
           resetLease?.close();
         }
-        collectionHealth = const CollectionHealth(
-          state: CollectionHealthState.stopped,
+        _setCollectionHealth(
+          const CollectionHealth(state: CollectionHealthState.stopped),
         );
+        await _flushDiagnostics();
         await refreshStatusSync();
         await refreshFinalArchive();
         await _synchronizeNotificationsSafely();
@@ -667,7 +889,14 @@ final class AppController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
+    _generation += 1;
     _shuttingDown = true;
     _completionTimer?.cancel();
     unawaited(_healthSubscription?.cancel());

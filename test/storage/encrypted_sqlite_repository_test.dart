@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:dwie_cams_app/export/study_export_service.dart';
+import 'package:dwie_cams_app/sensing/app_usage_collector.dart';
 import 'package:dwie_cams_app/storage/encrypted_sqlite_repository.dart';
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
@@ -47,6 +48,199 @@ void main() {
       await tempDirectory.delete(recursive: true);
     }
   });
+
+  StudyEvent sensingEvent(String id) => StudyEvent.create(
+    id: id,
+    enrollment: enrollment,
+    type: EventType.appUsage,
+    sourceTime: SourceTimestamp.parse('2026-12-01T08:15:00+05:30'),
+    appVersion: '1.3.0',
+    payload: const <String, Object?>{
+      'category': 'productivity',
+      'duration_seconds': 60,
+    },
+  );
+
+  test(
+    'sensing batches roll back every insert on existing or internal duplicates',
+    () async {
+      await expectLater(
+        (repository as SensingBatchRepository).appendSensingBatch([
+          sensingEvent('new'),
+          sensingEvent('new'),
+          sensingEvent('checkpoint'),
+        ]),
+        throwsA(isA<DuplicateEventException>()),
+      );
+      expect(await repository.events(), isEmpty);
+      final existing = sensingEvent('existing');
+      await repository.append(existing);
+      for (final batch in <List<StudyEvent>>[
+        [sensingEvent('new'), existing, sensingEvent('checkpoint')],
+        [sensingEvent('new'), sensingEvent('new'), sensingEvent('checkpoint')],
+      ]) {
+        await expectLater(
+          (repository as SensingBatchRepository).appendSensingBatch(batch),
+          throwsA(isA<DuplicateEventException>()),
+        );
+        expect(await repository.events(), [existing]);
+      }
+    },
+  );
+
+  test(
+    'encrypted sensing batch survives restart without plaintext payloads',
+    () async {
+      final batch = [
+        sensingEvent('segment'),
+        StudyEvent.create(
+          id: 'checkpoint',
+          enrollment: enrollment,
+          type: EventType.collectionHealth,
+          sourceTime: SourceTimestamp.parse('2026-12-01T08:15:00+05:30'),
+          appVersion: '1.3.0',
+          payload: const {'status': 'app_usage_checkpoint', 'cursor': 1234},
+        ),
+      ];
+      await (repository as SensingBatchRepository).appendSensingBatch(batch);
+      await repository.close();
+      final bytes = await File(databasePath).readAsBytes();
+      final raw = utf8.decode(bytes, allowMalformed: true);
+      expect(raw, isNot(contains('productivity')));
+      expect(raw, isNot(contains('app_usage_checkpoint')));
+      await repository.initialize();
+      expect(
+        (await repository.events()).map((event) => event.toJson()).toList(),
+        batch.map((event) => event.toJson()).toList(),
+      );
+    },
+  );
+
+  test(
+    'memory sensing batches validate all IDs before changing records',
+    () async {
+      final memory = MemoryStudyRepository();
+      final existing = sensingEvent('existing');
+      await memory.append(existing);
+      final atomic = memory as SensingBatchRepository;
+      for (final batch in <List<StudyEvent>>[
+        [sensingEvent('new'), existing],
+        [sensingEvent('new'), sensingEvent('new')],
+      ]) {
+        await expectLater(
+          atomic.appendSensingBatch(batch),
+          throwsA(isA<DuplicateEventException>()),
+        );
+        expect(await memory.events(), [existing]);
+      }
+      final batch = [sensingEvent('segment'), sensingEvent('checkpoint')];
+      await atomic.appendSensingBatch(batch);
+      expect(await memory.events(), [existing, ...batch]);
+    },
+  );
+
+  test(
+    'large sensing batches are atomic without SQLite binding limits',
+    () async {
+      final batch = List.generate(
+        300,
+        (index) => sensingEvent("segment'$index"),
+      );
+      await expectLater(
+        (repository as SensingBatchRepository).appendSensingBatch([
+          ...batch,
+          batch.last,
+        ]),
+        throwsA(isA<DuplicateEventException>()),
+      );
+      expect(await repository.events(), isEmpty);
+      await (repository as SensingBatchRepository).appendSensingBatch(batch);
+      expect(
+        (await repository.events()).map((event) => event.id),
+        batch.map((event) => event.id),
+      );
+      await repository.close();
+      await repository.initialize();
+      expect((await repository.events()).length, batch.length);
+    },
+  );
+
+  test(
+    'collector checkpoints and fractional CSV survive encrypted restart',
+    () async {
+      await repository.saveEnrollment(enrollment, protocol);
+      final start = enrollment.enrolledAt;
+      await AppUsageCollector(
+        repository: repository,
+        enrollment: enrollment,
+        appVersion: '1.3.8',
+        start: start,
+        end: start.add(const Duration(days: 1)),
+        now: () => start.add(const Duration(minutes: 1)),
+        reader: ({required start, required end, required consentStart}) async =>
+            {
+              'segments': [
+                {
+                  'start_ms': start.millisecondsSinceEpoch,
+                  'end_ms': start.millisecondsSinceEpoch + 600,
+                  'category': 'social',
+                },
+                {
+                  'start_ms': start.millisecondsSinceEpoch + 600,
+                  'end_ms': start.millisecondsSinceEpoch + 1200,
+                  'category': 'other',
+                },
+              ],
+              'unknown_ms': 0,
+              'coverage_state': 'observed',
+            },
+      ).collect();
+      await repository.close();
+      final rawDatabase = utf8.decode(
+        await File(databasePath).readAsBytes(),
+        allowMalformed: true,
+      );
+      expect(rawDatabase, isNot(contains('android_usage_events_v2')));
+      expect(rawDatabase, isNot(contains('app_usage_checkpoint')));
+      await repository.initialize();
+      final saved = await repository.snapshot();
+      expect(saved.recordCount, 3);
+      expect(
+        saved.events
+            .where((event) => event.type == EventType.collectionHealth)
+            .single
+            .payload['checkpoint_committed'],
+        isTrue,
+      );
+      final service = StudyExportService(
+        exportDirectory: Directory(path.join(tempDirectory.path, 'exports')),
+      );
+      final output = await service.createExport(
+        saved,
+        password: 'synthetic test password',
+      );
+      final verified = await service.verifyExport(
+        output,
+        password: 'synthetic test password',
+      );
+      expect(verified.manifest['record_count'], 3);
+      final raw = utf8.decode(verified.files['events/sensing.ndjson']!);
+      expect(raw, contains('android_usage_events_v2'));
+      expect(raw, contains('0.6'));
+      expect(raw, isNot(contains('packageName')));
+      final rows = utf8
+          .decode(verified.files['tables/sensing_daily.csv']!)
+          .trim()
+          .split('\n')
+          .map((line) => line.substring(1, line.length - 1).split('","'))
+          .toList();
+      expect(rows[1][rows.first.indexOf('app_usage_total_seconds')], '1.2');
+      expect(
+        rows[1][rows.first.indexOf('feature_version')],
+        'sensing-features-v2',
+      );
+    },
+  );
 
   test('stores enrollment and append-only events across restart', () async {
     final event = StudyEvent.create(

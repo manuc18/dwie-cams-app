@@ -51,7 +51,7 @@ void main() {
       appVersion: '1.3.5',
     );
     await controller.initializeCore();
-    addTearDown(controller.shutdown);
+    addTearDown(controller.dispose);
     return controller;
   }
 

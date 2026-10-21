@@ -42,7 +42,9 @@ void main() {
     tester,
   ) async {
     final fixture = await _fixture();
-    final before = await fixture.repository.events();
+    final before = (await fixture.repository.events())
+        .where((event) => event.type != EventType.collectionHealth)
+        .toList();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -66,7 +68,13 @@ void main() {
     await tester.tapAt(Offset(rect.center.dx, rect.center.dy));
     await tester.pump();
 
-    expect(await fixture.repository.events(), hasLength(before.length));
+    expect(
+      (await fixture.repository.events())
+          .where((event) => event.type != EventType.collectionHealth)
+          .map((event) => event.toJson())
+          .toList(),
+      before.map((event) => event.toJson()).toList(),
+    );
     expect(fixture.controller.latestCbiSDraft(), isEmpty);
   });
 
@@ -74,7 +82,9 @@ void main() {
     tester,
   ) async {
     final fixture = await _fixture();
-    final before = await fixture.repository.events();
+    final before = (await fixture.repository.events())
+        .where((event) => event.type != EventType.collectionHealth)
+        .toList();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -91,7 +101,13 @@ void main() {
     await tester.tapAt(tester.getRect(slider).center);
     await tester.pump();
 
-    expect(await fixture.repository.events(), hasLength(before.length));
+    expect(
+      (await fixture.repository.events())
+          .where((event) => event.type != EventType.collectionHealth)
+          .map((event) => event.toJson())
+          .toList(),
+      before.map((event) => event.toJson()).toList(),
+    );
     expect(
       fixture.controller.latestLabQuestionnaireDraft(
         instrument: 'pss-10-en-v1',
@@ -105,7 +121,9 @@ void main() {
     tester,
   ) async {
     final fixture = await _fixture();
-    final before = await fixture.repository.events();
+    final before = (await fixture.repository.events())
+        .where((event) => event.type != EventType.collectionHealth)
+        .toList();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -125,7 +143,13 @@ void main() {
     await tester.tap(find.byKey(const Key('vas-control-1')));
     await tester.pump();
 
-    expect(await fixture.repository.events(), hasLength(before.length));
+    expect(
+      (await fixture.repository.events())
+          .where((event) => event.type != EventType.collectionHealth)
+          .map((event) => event.toJson())
+          .toList(),
+      before.map((event) => event.toJson()).toList(),
+    );
     expect(
       fixture.controller.latestLabQuestionnaireDraft(
         instrument: 'vas-f-electronic-0-100-v1',
@@ -190,5 +214,6 @@ _fixture() async {
     appVersion: '1.3.1',
   );
   await controller.initializeCore();
+  addTearDown(controller.dispose);
   return (controller: controller, repository: repository);
 }

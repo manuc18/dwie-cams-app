@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import '../study/study_models.dart';
 
 final class SensingFeatureBundle {
@@ -15,7 +13,7 @@ final class SensingFeatureBundle {
 }
 
 abstract final class SensingFeatureDeriver {
-  static const featureVersion = 'sensing-features-v1';
+  static const featureVersion = 'sensing-features-v2';
   static const _categories = <String>[
     'game',
     'audio',
@@ -38,13 +36,42 @@ abstract final class SensingFeatureDeriver {
           );
     final days = <String, _DayBucket>{};
     final hours = <String, _HourBucket>{};
-    _DayBucket dayForEvent(StudyEvent event) => days.putIfAbsent(
-      _dateKey(event.sourceTime.wallClock),
-      () => _DayBucket(
-        localDate: _dateKey(event.sourceTime.wallClock),
-        studyDay: event.studyDay,
-      ),
-    );
+    _DayBucket dayForEvent(StudyEvent event) {
+      var wall = event.sourceTime.wallClock;
+      var studyDay = event.studyDay;
+      // Precise usage/checkpoint bounds are half-open. Attribute their metadata
+      // to the last included instant, including at the study's midnight end.
+      if (event.payload['usage_provenance'] == 'android_usage_events_v2' &&
+          (event.type == EventType.appUsage ||
+              (event.type == EventType.collectionHealth &&
+                  event.payload['status'] == 'app_usage_checkpoint'))) {
+        final startValue = event.payload['interval_start'];
+        final endValue = event.payload['interval_end'];
+        final start = startValue is String
+            ? DateTime.tryParse(startValue)
+            : null;
+        final end = endValue is String ? DateTime.tryParse(endValue) : null;
+        if (start != null &&
+            end != null &&
+            end.isAfter(start) &&
+            !end.isAfter(event.sourceTime.utcTimestamp)) {
+          final includedWall = end
+              .toUtc()
+              .subtract(const Duration(microseconds: 1))
+              .add(Duration(minutes: event.sourceTime.sourceOffsetMinutes));
+          studyDay += DateTime.utc(
+            includedWall.year,
+            includedWall.month,
+            includedWall.day,
+          ).difference(DateTime.utc(wall.year, wall.month, wall.day)).inDays;
+          wall = includedWall;
+        }
+      }
+      return days.putIfAbsent(
+        _dateKey(wall),
+        () => _DayBucket(localDate: _dateKey(wall), studyDay: studyDay),
+      );
+    }
 
     for (final event in events) {
       final day = dayForEvent(event);
@@ -56,14 +83,35 @@ abstract final class SensingFeatureDeriver {
           day.connectivitySampleCount++;
           break;
         case EventType.collectionHealth:
-          day.heartbeatCount++;
+          if (event.payload['status'] == 'heartbeat') day.heartbeatCount++;
           break;
         default:
           break;
       }
     }
 
-    final screenIntervals = <_Interval>[];
+    // A paired transition is only an observation, not full-day coverage.
+    // Heartbeats arrive every 15 minutes; allow one missed heartbeat.
+    final heartbeats = events
+        .where(
+          (e) =>
+              e.type == EventType.collectionHealth &&
+              e.payload['status'] == 'heartbeat',
+        )
+        .map((e) => e.sourceTime.utcTimestamp)
+        .toList();
+    bool screenContinuouslyObserved(DateTime start, DateTime end) {
+      var cursor = start;
+      for (final heartbeat in heartbeats) {
+        if (!heartbeat.isAfter(start) || !heartbeat.isBefore(end)) continue;
+        if (heartbeat.difference(cursor) > const Duration(minutes: 30)) {
+          return false;
+        }
+        cursor = heartbeat;
+      }
+      return end.difference(cursor) <= const Duration(minutes: 30);
+    }
+
     StudyEvent? openScreen;
     for (final event in events.where(
       (event) => event.type == EventType.screen,
@@ -84,20 +132,31 @@ abstract final class SensingFeatureDeriver {
         final seconds = event.sourceTime.utcTimestamp
             .difference(openScreen.sourceTime.utcTimestamp)
             .inSeconds;
-        if (seconds >= 0) {
+        if (!screenContinuouslyObserved(
+          openScreen.sourceTime.utcTimestamp,
+          event.sourceTime.utcTimestamp,
+        )) {
+          day.screenGapCount++;
+          final startDay = dayForEvent(openScreen);
+          if (!identical(startDay, day)) startDay.screenGapCount++;
+        } else if (seconds >= 0) {
           final interval = _Interval(
             startUtc: openScreen.sourceTime.utcTimestamp,
             endUtc: event.sourceTime.utcTimestamp,
             offsetMinutes: openScreen.sourceTime.sourceOffsetMinutes,
           );
-          screenIntervals.add(interval);
           final startDay = dayForEvent(openScreen);
           startDay.screenSessionDurations.add(seconds);
+          startDay.screenObserved = true;
+          if (seconds == 0) {
+            _hourForEvent(openScreen, hours).screenObserved = true;
+          }
           _allocateInterval(interval, days, hours, startDay.studyDay, (
             day,
             hour,
             duration,
           ) {
+            day.screenObserved = hour.screenObserved = true;
             day.screenOnSeconds += duration;
             hour.screenOnSeconds += duration;
             switch (hour.hour) {
@@ -119,36 +178,186 @@ abstract final class SensingFeatureDeriver {
       dayForEvent(openScreen).screenOpenSessionCount++;
     }
 
-    final seenIntervals = <String>{};
+    final seenIntervals = <String, _UsageInterval>{};
+    final usage = <_UsageInterval>[];
+    DateTime? parseBound(Object? value) {
+      if (value is! String ||
+          !RegExp(r'(Z|[+-]\d{2}:\d{2})$').hasMatch(value)) {
+        return null;
+      }
+      return DateTime.tryParse(value)?.toUtc();
+    }
+
     for (final event in events.where(
-      (event) => event.type == EventType.appUsage,
+      (e) =>
+          e.type == EventType.collectionHealth &&
+          e.payload['status'] == 'app_usage_checkpoint' &&
+          e.payload['usage_provenance'] == 'android_usage_events_v2',
     )) {
+      final start = parseBound(event.payload['interval_start']);
+      final end = parseBound(event.payload['interval_end']);
+      final measurementDay = dayForEvent(event);
+      if (start == null ||
+          end == null ||
+          !end.isAfter(start) ||
+          end.isAfter(event.sourceTime.utcTimestamp)) {
+        measurementDay.appMalformedIntervalCount++;
+        continue;
+      }
+      final startWall = start.add(
+        Duration(minutes: event.sourceTime.sourceOffsetMinutes),
+      );
+      final wall = event.sourceTime.wallClock;
+      final dayDifference = DateTime.utc(
+        startWall.year,
+        startWall.month,
+        startWall.day,
+      ).difference(DateTime.utc(wall.year, wall.month, wall.day)).inDays;
+      _allocateInterval(
+        _Interval(
+          startUtc: start,
+          endUtc: end,
+          offsetMinutes: event.sourceTime.sourceOffsetMinutes,
+        ),
+        days,
+        hours,
+        event.studyDay + dayDifference,
+        (day, hour, seconds) {
+          if (event.payload['coverage_state'] == 'observed') {
+            day.appObservedCoverage = hour.appObservedCoverage = true;
+          } else {
+            day.appPartialCoverage = hour.appPartialCoverage = true;
+          }
+        },
+      );
+    }
+    for (final event in events.where((e) => e.type == EventType.appUsage)) {
       final day = dayForEvent(event);
       final key = event.payload['interval_key'];
       final category = event.payload['category'];
       final duration = event.payload['duration_seconds'];
+      final start = parseBound(event.payload['interval_start']);
+      final end = parseBound(event.payload['interval_end']);
       if (key is! String ||
+          key.isEmpty ||
           category is! String ||
           !_categories.contains(category) ||
           duration is! num ||
+          !duration.isFinite ||
           duration <= 0) {
         day.appMalformedIntervalCount++;
         continue;
       }
-      if (!seenIntervals.add(key)) {
-        day.appDuplicateIntervalCount++;
+      if (event.payload['usage_provenance'] != 'android_usage_events_v2') {
+        day.appUnverifiableIntervalCount++;
         continue;
       }
-      final seconds = duration.toInt();
-      day.appIntervalCount++;
-      day.appSeconds[category] = day.appSeconds[category]! + seconds;
-      final hour = _hourForEvent(event, hours);
-      hour.appSeconds[category] = hour.appSeconds[category]! + seconds;
+      if (start == null ||
+          end == null ||
+          !end.isAfter(start) ||
+          (duration != end.difference(start).inMilliseconds / 1000 &&
+              duration != end.difference(start).inSeconds) ||
+          end.isAfter(event.sourceTime.utcTimestamp)) {
+        day.appMalformedIntervalCount++;
+        continue;
+      }
+      final interval = _UsageInterval(
+        event,
+        category,
+        _Interval(
+          startUtc: start,
+          endUtc: end,
+          offsetMinutes: event.sourceTime.sourceOffsetMinutes,
+        ),
+      );
+      final previous = seenIntervals[key];
+      if (previous != null) {
+        if (previous.category == category &&
+            previous.interval.startUtc == start &&
+            previous.interval.endUtc == end) {
+          day.appDuplicateIntervalCount++;
+        } else {
+          previous.conflicting = true;
+          interval.conflicting = true;
+          usage.add(interval);
+        }
+        continue;
+      }
+      seenIntervals[key] = interval;
+      usage.add(interval);
+    }
+    // Any intersecting foreground segments are ambiguous. Exclude both rather
+    // than choosing a category or silently clipping participant observations.
+    usage.sort((a, b) => a.interval.startUtc.compareTo(b.interval.startUtc));
+    for (var i = 0; i < usage.length; i++) {
+      for (
+        var j = i + 1;
+        j < usage.length &&
+            usage[j].interval.startUtc.isBefore(usage[i].interval.endUtc);
+        j++
+      ) {
+        usage[i].conflicting = usage[j].conflicting = true;
+      }
+    }
+    for (final item in usage) {
+      final day = dayForEvent(item.event);
+      if (item.conflicting) {
+        day.appOverlappingIntervalCount++;
+        continue;
+      }
+      final startWall = item.interval.startUtc.add(
+        Duration(minutes: item.interval.offsetMinutes),
+      );
+      final measurementWall = item.event.sourceTime.wallClock;
+      final dayDifference =
+          DateTime.utc(startWall.year, startWall.month, startWall.day)
+              .difference(
+                DateTime.utc(
+                  measurementWall.year,
+                  measurementWall.month,
+                  measurementWall.day,
+                ),
+              )
+              .inDays;
+      final touchedDays = <_DayBucket>{};
+      _allocateInterval(
+        item.interval,
+        days,
+        hours,
+        item.event.studyDay + dayDifference,
+        (day, hour, milliseconds) {
+          touchedDays.add(day);
+          hour.appObservedCoverage = true;
+          hour.appIntervalCount++;
+          day.appMilliseconds[item.category] =
+              day.appMilliseconds[item.category]! + milliseconds;
+          hour.appMilliseconds[item.category] =
+              hour.appMilliseconds[item.category]! + milliseconds;
+        },
+        preciseMilliseconds: true,
+      );
+      for (final touched in touchedDays) {
+        touched.appIntervalCount++;
+      }
+    }
+
+    // A rejected segment prevents a zero claim even if a poll was successful.
+    for (final hour in hours.values) {
+      final day = days[hour.localDate];
+      if (day != null && day.appRejectedIntervalCount > 0) {
+        hour.appPartialCoverage = true;
+      }
     }
 
     final stepEvents = events
         .where((event) => event.type == EventType.steps)
-        .where((event) => event.payload['steps_since_reboot'] is num)
+        .where((event) {
+          final steps = event.payload['steps_since_reboot'];
+          return steps is num &&
+              steps.isFinite &&
+              steps >= 0 &&
+              steps == steps.toInt();
+        })
         .toList(growable: false);
     for (final event in stepEvents) {
       dayForEvent(event).stepSampleCount++;
@@ -162,36 +371,35 @@ abstract final class SensingFeatureDeriver {
           .toInt();
       final day = dayForEvent(current);
       final reset = currentSteps < previousSteps;
-      final delta = math.max(
-        0,
-        reset ? currentSteps : currentSteps - previousSteps,
-      );
-      if (reset) day.stepResetCount++;
+      final delta = currentSteps - previousSteps;
+      if (reset) {
+        day.stepResetCount++;
+        continue; // The reboot time and steps before the first sample are unknown.
+      }
       final gap = current.sourceTime.utcTimestamp.difference(
         previous.sourceTime.utcTimestamp,
       );
-      if (gap > const Duration(hours: 2)) day.stepGapCount++;
+      if (gap > const Duration(hours: 2) || gap <= Duration.zero) {
+        day.stepGapCount++;
+        day.stepUnallocatedDelta += delta;
+        continue;
+      }
+      final previousWall = previous.sourceTime.wallClock;
+      final currentWall = current.sourceTime.wallClock;
+      if (_dateKey(previousWall) != _dateKey(currentWall) ||
+          previous.sourceTime.sourceOffsetMinutes !=
+              current.sourceTime.sourceOffsetMinutes) {
+        day.stepUnallocatedDelta += delta;
+        continue;
+      }
+      day.stepObserved = true;
       day.stepDelta += delta;
-      _hourForEvent(current, hours).stepDelta += delta;
-
-      if (delta > 0 && gap > Duration.zero) {
-        final movement = _Interval(
-          startUtc: previous.sourceTime.utcTimestamp,
-          endUtc: current.sourceTime.utcTimestamp,
-          offsetMinutes: previous.sourceTime.sourceOffsetMinutes,
-        );
-        for (final screen in screenIntervals) {
-          final overlap = _overlap(movement, screen);
-          if (overlap == null) continue;
-          _allocateInterval(overlap, days, hours, previous.studyDay, (
-            day,
-            hour,
-            duration,
-          ) {
-            day.screenWalkingProxySeconds += duration;
-            hour.screenWalkingProxySeconds += duration;
-          });
-        }
+      if (previousWall.hour == currentWall.hour) {
+        final hour = _hourForEvent(current, hours);
+        hour.stepObserved = true;
+        hour.stepDelta += delta;
+      } else {
+        day.stepHourlyUnallocatedDelta += delta;
       }
     }
 
@@ -226,7 +434,7 @@ abstract final class SensingFeatureDeriver {
 
   static Map<String, Object?> _dailyRow(_DayBucket day) {
     final sessions = [...day.screenSessionDurations]..sort();
-    final totalApp = day.appSeconds.values.fold<int>(0, (a, b) => a + b);
+    final totalApp = day.appMilliseconds.values.fold<int>(0, (a, b) => a + b);
     final mean = sessions.isEmpty
         ? null
         : sessions.reduce((a, b) => a + b) / sessions.length;
@@ -241,7 +449,7 @@ abstract final class SensingFeatureDeriver {
       'feature_version': featureVersion,
       'study_day': day.studyDay,
       'local_date': day.localDate,
-      'screen_on_seconds': day.screenOnSeconds,
+      'screen_on_seconds': day.screenObserved ? day.screenOnSeconds : null,
       'screen_unlock_count': day.screenUnlockCount,
       'screen_session_count': sessions.length,
       'screen_session_mean_seconds': mean == null
@@ -252,22 +460,32 @@ abstract final class SensingFeatureDeriver {
       'screen_short_session_count': sessions
           .where((value) => value <= 15)
           .length,
-      'screen_morning_seconds': day.screenMorningSeconds,
-      'screen_afternoon_seconds': day.screenAfternoonSeconds,
-      'screen_evening_seconds': day.screenEveningSeconds,
-      'screen_late_night_seconds': day.screenLateNightSeconds,
-      'app_usage_total_seconds': totalApp,
+      'screen_morning_seconds': day.screenObserved
+          ? day.screenMorningSeconds
+          : null,
+      'screen_afternoon_seconds': day.screenObserved
+          ? day.screenAfternoonSeconds
+          : null,
+      'screen_evening_seconds': day.screenObserved
+          ? day.screenEveningSeconds
+          : null,
+      'screen_late_night_seconds': day.screenObserved
+          ? day.screenLateNightSeconds
+          : null,
+      'app_usage_total_seconds': !day.appHasValue ? null : totalApp / 1000,
       for (final category in _categories) ...<String, Object?>{
-        'app_${category}_seconds': day.appSeconds[category],
+        'app_${category}_seconds': !day.appHasValue
+            ? null
+            : day.appMilliseconds[category]! / 1000,
         'app_${category}_proportion': totalApp == 0
             ? null
-            : day.appSeconds[category]! / totalApp,
+            : day.appMilliseconds[category]! / totalApp,
       },
       'app_session_count': null,
       'app_switch_count': null,
-      'step_delta': day.stepDelta,
+      'step_delta': day.stepObserved ? day.stepDelta : null,
       'step_reset_count': day.stepResetCount,
-      'screen_walking_proxy_seconds': day.screenWalkingProxySeconds,
+      'screen_walking_proxy_seconds': null,
     };
   }
 
@@ -276,20 +494,21 @@ abstract final class SensingFeatureDeriver {
     'study_day': hour.studyDay,
     'local_date': hour.localDate,
     'local_hour': hour.hour,
-    'screen_on_seconds': hour.screenOnSeconds,
-    'step_delta': hour.stepDelta,
-    'screen_walking_proxy_seconds': hour.screenWalkingProxySeconds,
-    'app_usage_total_seconds': hour.appSeconds.values.fold<int>(
-      0,
-      (a, b) => a + b,
-    ),
+    'screen_on_seconds': hour.screenObserved ? hour.screenOnSeconds : null,
+    'step_delta': hour.stepObserved ? hour.stepDelta : null,
+    'screen_walking_proxy_seconds': null,
+    'app_usage_total_seconds': !hour.appHasValue
+        ? null
+        : hour.appMilliseconds.values.fold<int>(0, (a, b) => a + b) / 1000,
     for (final category in _categories)
-      'app_${category}_seconds': hour.appSeconds[category],
+      'app_${category}_seconds': hour.appHasValue
+          ? hour.appMilliseconds[category]! / 1000
+          : null,
   };
 
   static Map<String, Object?> _coverageRow(_DayBucket day) {
-    final appTotal = day.appSeconds.values.fold<int>(0, (a, b) => a + b);
-    final other = day.appSeconds['other']!;
+    final appTotal = day.appMilliseconds.values.fold<int>(0, (a, b) => a + b);
+    final other = day.appMilliseconds['other']!;
     return <String, Object?>{
       'feature_version': featureVersion,
       'study_day': day.studyDay,
@@ -297,27 +516,47 @@ abstract final class SensingFeatureDeriver {
       'screen_event_count': day.screenEventCount,
       'screen_unpaired_off_count': day.screenUnpairedOffCount,
       'screen_open_session_count': day.screenOpenSessionCount,
-      'screen_coverage_state': day.screenEventCount == 0
+      'screen_gap_count': day.screenGapCount,
+      'screen_coverage_state': day.screenEventCount == 0 && !day.screenObserved
           ? 'missing'
-          : day.screenUnpairedOffCount > 0 || day.screenOpenSessionCount > 0
+          : day.screenUnpairedOffCount > 0 ||
+                day.screenOpenSessionCount > 0 ||
+                day.screenGapCount > 0
           ? 'partial'
-          : 'complete',
+          : 'observed',
       'app_interval_count': day.appIntervalCount,
       'app_duplicate_interval_count': day.appDuplicateIntervalCount,
       'app_malformed_interval_count': day.appMalformedIntervalCount,
-      'app_classified_seconds': appTotal - other,
-      'app_other_seconds': other,
+      'app_unverifiable_interval_count': day.appUnverifiableIntervalCount,
+      'app_overlapping_interval_count': day.appOverlappingIntervalCount,
+      'app_classified_seconds': (appTotal - other) / 1000,
+      'app_other_seconds': other / 1000,
       'app_classification_coverage': appTotal == 0
           ? null
           : (appTotal - other) / appTotal,
       'app_switching_supported': false,
-      'app_coverage_state': day.appIntervalCount == 0 ? 'missing' : 'observed',
+      'app_coverage_state':
+          day.appPartialCoverage ||
+              day.appMalformedIntervalCount +
+                      day.appUnverifiableIntervalCount +
+                      day.appOverlappingIntervalCount >
+                  0
+          ? 'partial'
+          : day.appIntervalCount == 0 && !day.appObservedCoverage
+          ? 'missing'
+          : 'observed',
       'step_sample_count': day.stepSampleCount,
       'step_reset_count': day.stepResetCount,
       'step_gap_count': day.stepGapCount,
+      'step_unallocated_delta': day.stepUnallocatedDelta,
+      'step_hourly_unallocated_delta': day.stepHourlyUnallocatedDelta,
+      'screen_walking_proxy_supported': false,
       'step_coverage_state': day.stepSampleCount == 0
           ? 'missing'
-          : day.stepGapCount > 0
+          : day.stepGapCount > 0 ||
+                day.stepResetCount > 0 ||
+                day.stepUnallocatedDelta > 0 ||
+                day.stepHourlyUnallocatedDelta > 0
           ? 'partial'
           : 'observed',
       'battery_sample_count': day.batterySampleCount,
@@ -347,8 +586,9 @@ abstract final class SensingFeatureDeriver {
     Map<String, _DayBucket> days,
     Map<String, _HourBucket> hours,
     int startStudyDay,
-    void Function(_DayBucket day, _HourBucket hour, int seconds) add,
-  ) {
+    void Function(_DayBucket day, _HourBucket hour, int duration) add, {
+    bool preciseMilliseconds = false,
+  }) {
     var cursor = interval.startUtc;
     final startLocal = cursor.add(Duration(minutes: interval.offsetMinutes));
     final startDate = DateTime.utc(
@@ -368,8 +608,12 @@ abstract final class SensingFeatureDeriver {
         Duration(minutes: interval.offsetMinutes),
       );
       final end = nextUtc.isBefore(interval.endUtc) ? nextUtc : interval.endUtc;
-      final seconds = end.difference(cursor).inSeconds;
-      if (seconds <= 0) break;
+      // Round the elapsed total, not each slice: subsecond boundaries must
+      // neither stop allocation nor lose one second per crossed hour.
+      final allocatedDuration = preciseMilliseconds
+          ? end.difference(cursor).inMilliseconds
+          : end.difference(interval.startUtc).inSeconds -
+                cursor.difference(interval.startUtc).inSeconds;
       final date = _dateKey(local);
       final localDate = DateTime.utc(local.year, local.month, local.day);
       final studyDay = startStudyDay + localDate.difference(startDate).inDays;
@@ -382,25 +626,9 @@ abstract final class SensingFeatureDeriver {
         () =>
             _HourBucket(localDate: date, studyDay: studyDay, hour: local.hour),
       );
-      add(day, hour, seconds);
+      add(day, hour, allocatedDuration);
       cursor = end;
     }
-  }
-
-  static _Interval? _overlap(_Interval first, _Interval second) {
-    final start = first.startUtc.isAfter(second.startUtc)
-        ? first.startUtc
-        : second.startUtc;
-    final end = first.endUtc.isBefore(second.endUtc)
-        ? first.endUtc
-        : second.endUtc;
-    return end.isAfter(start)
-        ? _Interval(
-            startUtc: start,
-            endUtc: end,
-            offsetMinutes: second.offsetMinutes,
-          )
-        : null;
   }
 
   static String _dateKey(DateTime value) =>
@@ -426,33 +654,57 @@ final class _DayBucket {
 
   final String localDate;
   final int studyDay;
+  bool screenObserved = false;
+  bool stepObserved = false;
   int screenEventCount = 0;
   int screenUnlockCount = 0;
   int screenUnpairedOffCount = 0;
   int screenOpenSessionCount = 0;
+  int screenGapCount = 0;
   int screenOnSeconds = 0;
   int screenMorningSeconds = 0;
   int screenAfternoonSeconds = 0;
   int screenEveningSeconds = 0;
   int screenLateNightSeconds = 0;
   final List<int> screenSessionDurations = <int>[];
-  final Map<String, int> appSeconds = <String, int>{
+  final Map<String, int> appMilliseconds = <String, int>{
     for (final category in SensingFeatureDeriver._categories) category: 0,
   };
+  bool appObservedCoverage = false;
+  bool appPartialCoverage = false;
+  int get appRejectedIntervalCount =>
+      appMalformedIntervalCount +
+      appUnverifiableIntervalCount +
+      appOverlappingIntervalCount;
+  bool get appHasValue =>
+      appIntervalCount > 0 ||
+      (appObservedCoverage &&
+          !appPartialCoverage &&
+          appRejectedIntervalCount == 0);
   int appIntervalCount = 0;
   int appDuplicateIntervalCount = 0;
   int appMalformedIntervalCount = 0;
+  int appUnverifiableIntervalCount = 0;
+  int appOverlappingIntervalCount = 0;
   int stepSampleCount = 0;
   int stepDelta = 0;
   int stepResetCount = 0;
   int stepGapCount = 0;
-  int screenWalkingProxySeconds = 0;
+  int stepUnallocatedDelta = 0;
+  int stepHourlyUnallocatedDelta = 0;
   int batterySampleCount = 0;
   int connectivitySampleCount = 0;
   int heartbeatCount = 0;
 }
 
 final class _HourBucket {
+  bool appPartialCoverage = false;
+  int appIntervalCount = 0;
+  bool get appHasValue =>
+      appIntervalCount > 0 || (appObservedCoverage && !appPartialCoverage);
+  bool screenObserved = false;
+  bool stepObserved = false;
+  bool appObservedCoverage = false;
   _HourBucket({
     required this.localDate,
     required this.studyDay,
@@ -464,8 +716,15 @@ final class _HourBucket {
   final int hour;
   int screenOnSeconds = 0;
   int stepDelta = 0;
-  int screenWalkingProxySeconds = 0;
-  final Map<String, int> appSeconds = <String, int>{
+  final Map<String, int> appMilliseconds = <String, int>{
     for (final category in SensingFeatureDeriver._categories) category: 0,
   };
+}
+
+final class _UsageInterval {
+  _UsageInterval(this.event, this.category, this.interval);
+  final StudyEvent event;
+  final String category;
+  final _Interval interval;
+  bool conflicting = false;
 }

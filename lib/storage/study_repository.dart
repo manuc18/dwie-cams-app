@@ -23,6 +23,12 @@ abstract interface class StudyRepository {
   Future<void> close();
 }
 
+/// Commits sensing records and their checkpoint together, or changes nothing.
+/// Duplicate IDs, including duplicates within a batch, reject the whole batch.
+abstract interface class SensingBatchRepository {
+  Future<void> appendSensingBatch(List<StudyEvent> events);
+}
+
 final class RepositorySnapshot {
   const RepositorySnapshot({
     required this.enrollment,
@@ -46,7 +52,8 @@ final class DuplicateEventException implements Exception {
   String toString() => 'Duplicate event: $eventId';
 }
 
-final class MemoryStudyRepository implements StudyRepository {
+final class MemoryStudyRepository
+    implements StudyRepository, SensingBatchRepository {
   Enrollment? _enrollment;
   StudyProtocolConfig? _protocol;
   final List<StudyEvent> _events = <StudyEvent>[];
@@ -75,6 +82,15 @@ final class MemoryStudyRepository implements StudyRepository {
       throw DuplicateEventException(event.id);
     }
     _events.add(event);
+  }
+
+  @override
+  Future<void> appendSensingBatch(List<StudyEvent> events) async {
+    final ids = _events.map((event) => event.id).toSet();
+    for (final event in events) {
+      if (!ids.add(event.id)) throw DuplicateEventException(event.id);
+    }
+    _events.addAll(events);
   }
 
   @override

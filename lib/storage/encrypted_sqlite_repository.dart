@@ -12,7 +12,8 @@ import '../sync/final_archive_outbox.dart';
 import 'study_repository.dart';
 import 'reset_file_lease.dart';
 
-final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
+final class EncryptedSqliteRepository
+    implements StudyRepository, StatusOutbox, SensingBatchRepository {
   EncryptedSqliteRepository({
     required DatabaseFactory databaseFactory,
     required this.databasePath,
@@ -111,6 +112,46 @@ final class EncryptedSqliteRepository implements StudyRepository, StatusOutbox {
     } on DatabaseException catch (error) {
       if (error.isUniqueConstraintError()) {
         throw DuplicateEventException(event.id);
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> appendSensingBatch(List<StudyEvent> events) async {
+    if (events.isEmpty) return;
+    final ids = <String>{};
+    final values = <String>[];
+    String blob(List<int> bytes) =>
+        "X'${bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join()}'";
+    for (final event in events) {
+      if (!ids.add(event.id)) throw DuplicateEventException(event.id);
+      final sealed = await _seal(event.toJson());
+      values.add(
+        '(CAST(${blob(utf8.encode(event.id))} AS TEXT),'
+        '${blob(_bytes(sealed['nonce']))},'
+        '${blob(_bytes(sealed['ciphertext']))},'
+        '${blob(_bytes(sealed['mac']))})',
+      );
+    }
+    // One autocommit statement keeps rollback atomic without a native lock
+    // spanning Dart awaits on Android's shared SQL worker. Hex avoids bind limits.
+    try {
+      await _db.rawInsert(
+        'INSERT INTO events (event_id, nonce, ciphertext, mac) VALUES '
+        '${values.join(',')}',
+      );
+    } on DatabaseException catch (error) {
+      if (error.isUniqueConstraintError()) {
+        final existing = (await _db.query(
+          'events',
+          columns: ['event_id'],
+        )).map((row) => row['event_id']).toSet();
+        final duplicate = events.firstWhere(
+          (event) => existing.contains(event.id),
+          orElse: () => events.first,
+        );
+        throw DuplicateEventException(duplicate.id);
       }
       rethrow;
     }

@@ -67,6 +67,11 @@ The universal APK is written to:
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
+The build also writes `app-release.apk.provenance.json`, checking the compiled
+sensing v2 markers, production certificate, version, and source hashes captured
+before the build. Distribution rejects missing or stale provenance. Keep the
+APK and its receipt together.
+
 Before a participant release, verify its signature, package and version with
 the Android SDK tools:
 
@@ -77,7 +82,7 @@ aapt dump badging build/app/outputs/flutter-apk/app-release.apk
 ```
 
 For this release, the package must be `org.dwie.research.dwie_cams_app`, the
-candidate version must be `1.3.8` (code `14`), and the label must be `DWIE Study`.
+candidate version must be `1.3.9` (code `15`), and the label must be `DWIE Study`.
 This candidate sends minimized status only and requires the current device and
 operational release gates before participant distribution.
 

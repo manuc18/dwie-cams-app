@@ -138,16 +138,7 @@ void main() {
         .widget<FilledButton>(exportButton)
         .onPressed;
     expect(configuredExportAction, isNotNull);
-    await tester.runAsync(() async {
-      configuredExportAction!();
-      for (
-        var attempt = 0;
-        attempt < 400 && sharedExportPath == null;
-        attempt++
-      ) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-    });
+    configuredExportAction!();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('export-password')), findsNothing);
     expect(sharedExportPath, isNotNull);
@@ -176,7 +167,8 @@ final class _FakeStudyExporter implements StudyExporter {
   }) async {
     this.password = password;
     final file = File('${directory.path}/DWIE_P001_test.dwie');
-    await file.writeAsString('encrypted fixture');
+    // Keep fixture IO in the same widget-test zone as controller futures.
+    file.writeAsStringSync('encrypted fixture');
     return file.path;
   }
 }

@@ -8,6 +8,23 @@ final class AndroidStudyBridge implements AppCategoryLookup {
 
   final MethodChannel _channel;
 
+  Future<Map<String, Object?>> readAppUsage({
+    required DateTime start,
+    required DateTime end,
+    required DateTime consentStart,
+  }) async {
+    final result = await _channel
+        .invokeMapMethod<String, Object?>('readAppUsage', <String, Object?>{
+          'start_ms': start.millisecondsSinceEpoch,
+          'end_ms': end.millisecondsSinceEpoch,
+          'consent_start_ms': consentStart.millisecondsSinceEpoch,
+        });
+    if (result == null) {
+      throw PlatformException(code: 'usage_query_failed');
+    }
+    return result;
+  }
+
   Future<bool> hasUsageAccess() async =>
       await _channel.invokeMethod<bool>('hasUsageAccess') ?? false;
 

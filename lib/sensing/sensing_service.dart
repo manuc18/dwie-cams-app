@@ -43,6 +43,10 @@ abstract interface class SensingService {
   Future<void> dispose();
 }
 
+abstract interface class SensingFlushService {
+  Future<void> flush();
+}
+
 abstract interface class AppCategoryLookup {
   Future<String> categoryForPackage(String packageName);
 }
@@ -68,8 +72,7 @@ final class CamsMeasurementMapper {
     required AppCategoryLookup appCategoryLookup,
     required SensingIdProvider newId,
     MeasurementTimestampFactory? timestampForMicros,
-  }) : _appCategoryLookup = appCategoryLookup,
-       _newId = newId,
+  }) : _newId = newId,
        _timestampForMicros =
            timestampForMicros ??
            ((int micros) => SourceTimestamp.fromDateTime(
@@ -85,21 +88,8 @@ final class CamsMeasurementMapper {
     'vpn',
     'unknown',
   };
-  static const Set<String> _appCategories = <String>{
-    'game',
-    'audio',
-    'video',
-    'image',
-    'social',
-    'news',
-    'maps',
-    'productivity',
-    'other',
-  };
-
   final Enrollment enrollment;
   final String appVersion;
-  final AppCategoryLookup _appCategoryLookup;
   final SensingIdProvider _newId;
   final MeasurementTimestampFactory _timestampForMicros;
 
@@ -121,7 +111,12 @@ final class CamsMeasurementMapper {
       'dk.cachet.carp.stepevent' => _steps(data, timestamp),
       'dk.cachet.carp.heartbeat' => _heartbeat(timestamp),
       'dk.cachet.carp.connectivity' => _connectivity(data, timestamp),
-      'dk.cachet.carp.appusage' => await _appUsage(data, timestamp),
+      'dk.cachet.carp.appusage' => const CamsMappingResult.ignored(
+        'legacy_app_usage_disabled',
+      ),
+      'dk.cachet.carp.error' => const CamsMappingResult.ignored(
+        'sensor_reported_error',
+      ),
       _ => const CamsMappingResult.ignored('unsupported_type'),
     };
   }
@@ -149,7 +144,18 @@ final class CamsMeasurementMapper {
   ) {
     final level = data['batteryLevel'];
     final status = data['batteryStatus'];
-    if (level is! num || status is! String) {
+    if (level is! num ||
+        !level.isFinite ||
+        level < 0 ||
+        level > 100 ||
+        status is! String ||
+        !const {
+          'full',
+          'charging',
+          'discharging',
+          'connectedNotCharging',
+          'unknown',
+        }.contains(status)) {
       return const CamsMappingResult.ignored('malformed_measurement');
     }
     return _single(EventType.battery, timestamp, <String, Object?>{
@@ -163,7 +169,7 @@ final class CamsMeasurementMapper {
     SourceTimestamp timestamp,
   ) {
     final steps = data['steps'];
-    if (steps is! num) {
+    if (steps is! num || !steps.isFinite || steps < 0) {
       return const CamsMappingResult.ignored('malformed_measurement');
     }
     return _single(EventType.steps, timestamp, <String, Object?>{
@@ -192,76 +198,6 @@ final class CamsMeasurementMapper {
     return _single(EventType.connectivity, timestamp, <String, Object?>{
       'transports': statuses,
     });
-  }
-
-  Future<CamsMappingResult> _appUsage(
-    Map<String, Object?> data,
-    SourceTimestamp timestamp,
-  ) async {
-    final rawUsage = data['usage'];
-    final intervalStart = _utcDateTime(data['start']);
-    final intervalEnd = _utcDateTime(data['end']);
-    if (rawUsage is! Map<Object?, Object?> ||
-        intervalStart == null ||
-        intervalEnd == null ||
-        !intervalEnd.isAfter(intervalStart)) {
-      return const CamsMappingResult.ignored('malformed_measurement');
-    }
-    final secondsByCategory = <String, int>{};
-    for (final entry in rawUsage.entries) {
-      if (entry.key is! String || entry.value is! Map<Object?, Object?>) {
-        continue;
-      }
-      final info = (entry.value! as Map<Object?, Object?>)
-          .cast<String, Object?>();
-      final duration = info['usage'];
-      if (duration is! num || duration <= 0) {
-        continue;
-      }
-      final durationSeconds =
-          duration.toInt() ~/ Duration.microsecondsPerSecond;
-      if (durationSeconds <= 0) continue;
-      final packageName = info['packageName'] is String
-          ? info['packageName']! as String
-          : entry.key! as String;
-      final rawCategory = await _appCategoryLookup.categoryForPackage(
-        packageName,
-      );
-      final category = _appCategories.contains(rawCategory)
-          ? rawCategory
-          : 'other';
-      secondsByCategory.update(
-        category,
-        (int value) => value + durationSeconds,
-        ifAbsent: () => durationSeconds,
-      );
-    }
-    final categories = secondsByCategory.keys.toList()..sort();
-    return CamsMappingResult(
-      events: List<StudyEvent>.unmodifiable(
-        categories.map(
-          (String category) =>
-              _event(EventType.appUsage, timestamp, <String, Object?>{
-                'category': category,
-                'duration_seconds': secondsByCategory[category],
-                'interval_start': intervalStart.toIso8601String(),
-                'interval_end': intervalEnd.toIso8601String(),
-                'interval_key':
-                    '${intervalStart.microsecondsSinceEpoch}:'
-                    '${intervalEnd.microsecondsSinceEpoch}:$category',
-              }),
-        ),
-      ),
-    );
-  }
-
-  DateTime? _utcDateTime(Object? value) {
-    if (value is! String) return null;
-    try {
-      return DateTime.parse(value).toUtc();
-    } on FormatException {
-      return null;
-    }
   }
 
   CamsMappingResult _single(

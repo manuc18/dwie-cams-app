@@ -1,12 +1,41 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../sensing/sensing_service.dart';
 
-final class PermissionSetupScreen extends StatelessWidget {
+final class PermissionSetupScreen extends StatefulWidget {
   const PermissionSetupScreen({required this.controller, super.key});
 
   final AppController controller;
+
+  @override
+  State<PermissionSetupScreen> createState() => _PermissionSetupScreenState();
+}
+
+final class _PermissionSetupScreenState extends State<PermissionSetupScreen>
+    with WidgetsBindingObserver {
+  AppController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(controller.onAppResumed());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
