@@ -1106,19 +1106,19 @@ final class StudyExportService implements StudyExporter {
         'seconds; assess app_coverage_state before comparing totals',
       ],
       <String>[
-        'sensing/*.ndjson; tables/sensing_coverage.csv',
+        'events/sensing.ndjson; events/coverage.ndjson; tables/sensing_coverage.csv',
         'native sensing provenance and coverage',
         'Native sensing (1.3.10+16): sensing_provenance=android_sensing_monitor_v1; monitor_run_id and native_sequence identify replay-safe records. Screen state_snapshot is not an unlock. screen_observed_seconds counts native intervals at most 10 minutes within one run; screen_snapshot_count and screen_left_censored_count distinguish periodic observations from complete sessions. Legacy screen coverage does not supply observed duration.',
         'See native sample_kind and monitor boundaries before interpretation',
       ],
       <String>[
-        'sensing/*.ndjson; tables/sensing_coverage.csv',
+        'events/sensing.ndjson; events/coverage.ndjson; tables/sensing_coverage.csv',
         'native sensing provenance and coverage',
         'Native steps: counter_event is an Android cumulative counter callback; counter_snapshot repeats the latest received value. last_counter_event_ms and counter_event_age_ms expose its age. Unchanged counters do not prove no walking; step_stale_snapshot_count marks snapshots older than 10 minutes and makes step coverage partial. Listener epochs, process changes and gaps over 10 minutes are not allocated into daily steps.',
         'See native sample_kind and monitor boundaries before interpretation',
       ],
       <String>[
-        'sensing/*.ndjson; tables/sensing_coverage.csv',
+        'events/sensing.ndjson; events/coverage.ndjson; tables/sensing_coverage.csv',
         'native sensing provenance and coverage',
         'Native heartbeat: 5-minute pulses record registration flags and gap_since_previous_pulse_ms independently of battery. Pending native records are bounded RAM until encrypted commit; process death can lose pending records. Reopen after reboot or Android Stop. Permission alone is not evidence of continuous collection.',
         'See native sample_kind and monitor boundaries before interpretation',
