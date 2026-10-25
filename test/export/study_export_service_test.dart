@@ -324,6 +324,80 @@ void main() {
   tearDown(() => directory.delete(recursive: true));
 
   test(
+    'EMA window export counts historical duplicates once and keeps raw evidence',
+    () async {
+      final enrollment = snapshot.enrollment!;
+      final events = <StudyEvent>[
+        for (var i = 0; i < 12; i++)
+          StudyEvent.create(
+            id: 'legacy-missed-$i',
+            enrollment: enrollment,
+            type: EventType.emaMissed,
+            sourceTime: SourceTimestamp.parse('2026-12-06T09:00:00+05:30'),
+            appVersion: '1.3.10',
+            payload: {
+              'date': '2026-12-03',
+              'relative_day': -5,
+              'period': 'evening',
+            },
+          ),
+        StudyEvent.create(
+          id: 'submitted-next-day',
+          enrollment: enrollment,
+          type: EventType.emaSubmitted,
+          sourceTime: SourceTimestamp.parse('2026-12-04T08:00:00+05:30'),
+          appVersion: '1.3.11',
+          payload: {
+            'date': '2026-12-04',
+            'period': 'morning',
+            'responses': <String, int>{},
+          },
+        ),
+        StudyEvent.create(
+          id: 'erroneous-missed-same-submitted-window',
+          enrollment: enrollment,
+          type: EventType.emaMissed,
+          sourceTime: SourceTimestamp.parse('2026-12-06T09:00:00+05:30'),
+          appVersion: '1.3.10',
+          payload: {
+            'date': '2026-12-04',
+            'relative_day': -4,
+            'period': 'morning',
+          },
+        ),
+      ];
+      final data = RepositorySnapshot(
+        enrollment: enrollment,
+        protocol: snapshot.protocol,
+        events: events,
+      );
+      final service = StudyExportService(exportDirectory: directory);
+      final path = await service.createExport(data, password: 'test-password');
+      final verified = await service.verifyExport(
+        path,
+        password: 'test-password',
+      );
+      final csv = utf8.decode(verified.files['tables/ema_windows.csv']!);
+      final lines = const LineSplitter().convert(csv);
+      expect(lines, hasLength(3));
+      expect(
+        lines[1],
+        contains('"2026-12-03","-5","3","evening","missed","1","0","12","11"'),
+      );
+      expect(
+        lines[2],
+        contains('"2026-12-04","-4","4","morning","submitted","0","1","1","0"'),
+      );
+      final raw = const LineSplitter().convert(
+        utf8.decode(verified.files['events/ema.ndjson']!),
+      );
+      expect(raw, hasLength(14));
+      expect(verified.manifest['record_count'], 14);
+      expect(events.where((e) => e.type == EventType.emaMissed), hasLength(13));
+    },
+  );
+
+  test(
     'precise subsecond usage survives encrypted export with versioned coverage',
     () async {
       final repository = MemoryStudyRepository();

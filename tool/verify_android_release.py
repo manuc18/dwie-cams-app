@@ -12,7 +12,8 @@ import zipfile
 
 PACKAGE = 'org.dwie.research.dwie_cams_app'
 CERTIFICATE = '49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee'
-MARKERS = ('android_usage_events_v2', 'sensing-features-v2', 'android_sensing_monitor_v1')
+MARKERS = ('android_usage_events_v2', 'sensing-features-v2', 'android_sensing_monitor_v1', 'ema-missed-windows-v2')
+NATIVE_MARKERS = ('android_screen_broadcasts_v2',)
 
 
 def sha256(data):
@@ -34,6 +35,11 @@ def verify_sensing(apk):
                 for marker in MARKERS:
                     if not any(marker.encode(encoding) in data for encoding in ('utf-8', 'utf-16-le')):
                         raise ValueError(f'Missing {marker} in {name}')
+
+        dex = b''.join(archive.read(n) for n in archive.namelist() if n.endswith('.dex'))
+        for marker in NATIVE_MARKERS:
+            if marker.encode() not in dex:
+                raise ValueError(f'Missing native {marker} in APK DEX')
 
 
 def verify_identity(output, version, code):

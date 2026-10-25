@@ -1,0 +1,29 @@
+DWIE Study 1.3.11+17 — unlock and EMA-window regression validation
+
+Install as an update over 1.3.10+16. Export a backup first. Do not uninstall, clear storage or reset your existing study. Keep your test enrollment in its active study period.
+
+Corrections
+- Android 13+ protected SCREEN_ON, SCREEN_OFF and USER_PRESENT broadcasts use the exported receiver flag needed for privileged system senders. A strict allowlist accepts only those three protected actions. USER_UNLOCKED (storage unlock at boot), snapshots and unknown/custom broadcasts do not create unlock events. Actual transitions carry screen_broadcast_provenance=android_screen_broadcasts_v2.
+- Missed EMA checks use intended window date/relative day rather than the catch-up recording date. Concurrent refreshes share one catch-up operation. Existing historical records are preserved; they are not deleted or rewritten.
+- New tables/ema_windows.csv has one row per participant/deployment + intended date + AM/PM period that has recorded events. status and missed_window (0 or 1) describe the assessment window; raw_missed_record_count and duplicate_missed_record_count show historical duplicate logs. A real submission takes precedence over a missed log. Missing, never-recorded windows are not fabricated. Original NDJSON and tables/coverage.csv remain raw audit logs.
+
+Short phone test (about 40 minutes)
+1. Confirm app 1.3.11+17, Physical activity/Notifications allowed, Usage access enabled and unrestricted background battery operation. On Samsung, check that DWIE is not sleeping/deep sleeping and add it to Never sleeping apps if available. Confirm ongoing collection notification.
+2. Note phone model/Android version and exact start time. Leave DWIE open for two minutes to establish initial native readings.
+3. Press Home and open another app. Lock for one minute, then actually unlock with PIN/fingerprint/face. Repeat five times; note each unlock time. Waking the lock screen without unlocking must not count as an unlock.
+4. Carry the phone and walk 100–200 counted steps; note start/end and approximate count.
+5. Leave DWIE backgrounded with screen off for 30 minutes. Do not swipe it away, stop its notification service, force-stop it, or reboot during this continuity test.
+6. Reopen from Home three times (without force-stop), wait 1–2 minutes after the final reopen and export. Share the .dwie file plus your action times and approximate steps.
+
+What to verify
+- events/sensing.ndjson: new screen transitions include state=unlocked with screen_broadcast_provenance=android_screen_broadcasts_v2; snapshots never create an unlock. Compare with your five real unlocks, allowing for additional real unlocks while using the app.
+- events/coverage.ndjson: native heartbeat intervals approximately five minutes, no unexpected run changes, and registered screen/step listeners. Steps should increase after the counted walk. A repeated cached counter is not proof of no walking.
+- events/ema.ndjson: no additional missed logs for an already logged intended date/period after repeated reopens. For a historical window that already has missed logs, the existing raw records remain preserved; the new build should add none for that same window. Newly closed, previously unlogged windows can legitimately add one record each with missed_window_version=ema-missed-windows-v2.
+- tables/ema_windows.csv: an already-missed historical window should have status=missed, missed_window=1, raw_missed_record_count=N and duplicate_missed_record_count=N-1, where N is its existing raw count, unless a genuine submission exists for it. Do not count raw duplicate logs as separate missed assessments.
+
+After the short export passes, test overnight (8–12 hours), then 24–48 hours of ordinary use before onboarding. Test swipe-away/reboot recovery separately: note the interruption, reopen DWIE and export afterward. This build does not promise uninterrupted collection through force-stop, reboot or manufacturer process termination. Never infer or backfill past unlocks from screen-on snapshots.
+
+References
+https://developer.android.com/develop/background-work/background-tasks/broadcasts
+https://developer.android.com/reference/android/content/Intent#ACTION_USER_PRESENT
+https://www.samsung.com/us/support/answer/ANS10002534/

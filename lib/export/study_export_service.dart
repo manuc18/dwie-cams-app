@@ -10,6 +10,7 @@ import 'package:path/path.dart' as path;
 import '../sensing/sensing_feature_deriver.dart';
 import '../storage/study_repository.dart';
 import '../study/ema_instrument.dart';
+import '../study/ema_window_identity.dart';
 import '../study/pss10_instrument.dart';
 import '../study/study_models.dart';
 import '../study/vas_f_instrument.dart';
@@ -299,6 +300,7 @@ final class StudyExportService implements StudyExporter {
       );
     }
     files['tables/ema.csv'] = utf8.encode(_emaCsv(snapshot.events));
+    files['tables/ema_windows.csv'] = utf8.encode(_emaWindowsCsv(snapshot));
     files['tables/lab_markers.csv'] = utf8.encode(
       _eventCsv(snapshot.events, <EventType>{
         EventType.labStarted,
@@ -388,6 +390,75 @@ final class StudyExportService implements StudyExporter {
     EventType.connectivity => 'sensing',
     _ => 'study',
   };
+
+  static String _emaWindowsCsv(RepositorySnapshot snapshot) {
+    final lab = snapshot.enrollment!.labDate;
+    final groups = <String, List<StudyEvent>>{};
+    for (final event in snapshot.events) {
+      final window = EmaWindowIdentity.fromEvent(event, lab);
+      if (window == null) continue;
+      final key = jsonEncode([
+        event.participantId,
+        event.deploymentId,
+        window.date,
+        window.period,
+      ]);
+      (groups[key] ??= []).add(event);
+    }
+    final rows = <List<Object?>>[
+      [
+        'participant_id',
+        'deployment_id',
+        'window_date',
+        'relative_day',
+        'ordinal_day',
+        'period',
+        'status',
+        'missed_window',
+        'raw_submitted_record_count',
+        'raw_missed_record_count',
+        'duplicate_missed_record_count',
+        'first_logged_timestamp',
+        'last_logged_timestamp',
+        'source_event_ids_json',
+      ],
+    ];
+    for (final key in groups.keys.toList()..sort()) {
+      final events = groups[key]!
+        ..sort((a, b) {
+          final time = a.sourceTime.utcTimestamp.compareTo(
+            b.sourceTime.utcTimestamp,
+          );
+          return time == 0 ? a.id.compareTo(b.id) : time;
+        });
+      final first = events.first, last = events.last;
+      final window = EmaWindowIdentity.fromEvent(first, lab)!;
+      final submitted = events
+          .where((e) => e.type == EventType.emaSubmitted)
+          .length;
+      final missed = events.where((e) => e.type == EventType.emaMissed).length;
+      rows.add([
+        first.participantId,
+        first.deploymentId,
+        window.date,
+        window.relativeDay,
+        window.relativeDay +
+            (snapshot.protocol ?? const StudyProtocolConfig.phase1())
+                .baselineDays +
+            1,
+        window.period,
+        submitted > 0 ? 'submitted' : 'missed',
+        submitted > 0 ? 0 : 1,
+        submitted,
+        missed,
+        max(0, missed - 1),
+        first.sourceTime.sourceIso8601,
+        last.sourceTime.sourceIso8601,
+        jsonEncode(events.map((e) => e.id).toList()),
+      ]);
+    }
+    return '${rows.map((row) => row.map(_csv).join(',')).join('\n')}\n';
+  }
 
   static String _emaCsv(List<StudyEvent> events) {
     final rows = <String>[
@@ -1122,6 +1193,12 @@ final class StudyExportService implements StudyExporter {
         'native sensing provenance and coverage',
         'Native heartbeat: 5-minute pulses record registration flags and gap_since_previous_pulse_ms independently of battery. Pending native records are bounded RAM until encrypted commit; process death can lose pending records. Reopen after reboot or Android Stop. Permission alone is not evidence of continuous collection.',
         'See native sample_kind and monitor boundaries before interpretation',
+      ],
+      <String>[
+        'tables/ema_windows.csv',
+        'window_date, relative_day, period, status, missed_window, raw_missed_record_count, duplicate_missed_record_count',
+        'One row per participant/deployment and intended EMA date/period with recorded events; absent windows are not inferred. A submission takes precedence over a missed log. Historical duplicate missed logs remain unchanged in raw NDJSON and coverage.csv, but count as one missed window here.',
+        'missed_window is 0 or 1; raw and duplicate counts describe logging records, not additional missed assessments',
       ],
       <String>[
         'tables/sensing_coverage.csv',

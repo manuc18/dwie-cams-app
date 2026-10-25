@@ -82,6 +82,25 @@ void main() {
         ? {'state': 'off', 'sample_kind': 'state_snapshot'}
         : <String, Object?>{},
   };
+  test(
+    'actual USER_PRESENT transitions persist as unlocks without snapshot invention',
+    () async {
+      final unlocked = record(1, start, kind: 'screen');
+      unlocked['payload'] = {
+        'state': 'unlocked',
+        'sample_kind': 'transition',
+        'screen_broadcast_provenance': 'android_screen_broadcasts_v2',
+      };
+      source.records.add(unlocked);
+      await collector.begin();
+      final events = await repo.events(type: EventType.screen);
+      expect(events.single.payload['state'], 'unlocked');
+      expect(
+        events.single.payload['screen_broadcast_provenance'],
+        'android_screen_broadcasts_v2',
+      );
+    },
+  );
   test('failed encrypted commit never acknowledges native queue', () async {
     source.records.add(record(1, start));
     final failed = NativeSensingCollector(

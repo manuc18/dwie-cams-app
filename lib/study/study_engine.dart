@@ -2,6 +2,7 @@ import '../storage/study_repository.dart';
 import 'cbi_s_instrument.dart';
 import 'cbi_s_scoring.dart';
 import 'ema_instrument.dart';
+import 'ema_window_identity.dart';
 import 'lab_assessment.dart';
 import 'pss10_instrument.dart';
 import 'study_models.dart';
@@ -36,6 +37,7 @@ final class StudyEngine {
   final StudyTaskSchedule _taskSchedule = const StudyTaskSchedule();
 
   bool _initialized = false;
+  Future<void>? _markingMissed;
   late int _lastObservedOffset;
 
   StudySnapshot get snapshot {
@@ -300,8 +302,14 @@ final class StudyEngine {
     });
   }
 
-  Future<void> markMissedEmaWindows() async {
+  Future<void> markMissedEmaWindows() {
     _assertInitialized();
+    return _markingMissed ??= _markMissedEmaWindows().whenComplete(
+      () => _markingMissed = null,
+    );
+  }
+
+  Future<void> _markMissedEmaWindows() async {
     final timestamp = _now();
     final today = timestamp.localCalendarDate;
     if (today.isBefore(schedule.startDate)) {
@@ -333,6 +341,7 @@ final class StudyEngine {
           'period': period.name,
           'ordinal_day': schedule.ordinalDayAt(day),
           'relative_day': studyDay,
+          'missed_window_version': 'ema-missed-windows-v2',
         });
       }
     }
@@ -627,12 +636,15 @@ final class StudyEngine {
   }
 
   bool _hasEmaEvent(EventType type, int studyDay, EmaPeriod period) =>
-      _events.any(
-        (StudyEvent event) =>
-            event.type == type &&
-            event.studyDay == studyDay &&
-            event.payload['period'] == period.name,
-      );
+      _events.any((event) {
+        if (event.type != type ||
+            event.deploymentId != enrollment.deploymentId ||
+            event.participantId != enrollment.participantId) {
+          return false;
+        }
+        final window = EmaWindowIdentity.fromEvent(event, enrollment.labDate);
+        return window?.relativeDay == studyDay && window?.period == period.name;
+      });
 
   static void _validateResponse(EmaResponse response) {
     final expected = EmaInstrument.forPeriod(

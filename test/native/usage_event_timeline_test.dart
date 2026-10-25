@@ -42,6 +42,35 @@ void main() {
       ? null
       : File('$sdkRoot/platforms/android-37/android.jar');
   test(
+    'protected screen broadcasts accept privileged system unlock delivery only',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'dwie-screen-policy-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final compile = await Process.run('javac', [
+        '-cp',
+        sdkJar!.path,
+        '-d',
+        directory.path,
+        'android/app/src/main/java/org/dwie/research/dwie_cams_app/ScreenBroadcastPolicy.java',
+        'test/native/ScreenBroadcastPolicyTest.java',
+      ]);
+      expect(
+        compile.exitCode,
+        0,
+        reason: '${compile.stdout} ${compile.stderr}',
+      );
+      final run = await Process.run('java', [
+        '-cp',
+        directory.path,
+        'org.dwie.research.dwie_cams_app.ScreenBroadcastPolicyTest',
+      ]);
+      expect(run.exitCode, 0, reason: '${run.stdout} ${run.stderr}');
+    },
+    skip: sdkJar?.existsSync() != true ? 'Android SDK 37 unavailable' : false,
+  );
+  test(
     'Android adapter maps SDK named events to normalized timeline kinds',
     () async {
       final directory = await Directory.systemTemp.createTemp(

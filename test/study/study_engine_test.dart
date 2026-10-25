@@ -154,6 +154,90 @@ void main() {
     }
   });
 
+  test(
+    'historical catch-up is idempotent across concurrent refreshes and restarts',
+    () async {
+      await buildEngine('2026-12-06T12:00:00+05:30');
+      final before = await repository.events(type: EventType.emaMissed);
+      final keys = before
+          .map((e) => '${e.payload['date']}:${e.payload['period']}')
+          .toSet();
+      expect(keys.length, before.length);
+      expect(
+        before.where(
+          (e) =>
+              e.payload['date'] == '2026-12-03' &&
+              e.payload['period'] == 'evening',
+        ),
+        hasLength(1),
+      );
+      await Future.wait(List.generate(5, (_) => engine.markMissedEmaWindows()));
+      await buildEngine('2026-12-06T12:01:00+05:30');
+      expect(await repository.events(type: EventType.emaMissed), before);
+    },
+  );
+
+  test(
+    'existing twelve legacy duplicates do not generate more or suppress another window',
+    () async {
+      for (var i = 0; i < 12; i++) {
+        await repository.append(
+          StudyEvent.create(
+            id: 'old-missed-$i',
+            enrollment: enrollment,
+            type: EventType.emaMissed,
+            sourceTime: SourceTimestamp.parse('2026-12-06T09:00:00+05:30'),
+            appVersion: '1.3.10',
+            payload: {
+              'date': '2026-12-03',
+              'relative_day': -5,
+              'period': 'evening',
+            },
+          ),
+        );
+      }
+      await buildEngine('2026-12-06T12:00:00+05:30');
+      final first = await repository.events(type: EventType.emaMissed);
+      expect(
+        first.where(
+          (e) =>
+              e.payload['date'] == '2026-12-03' &&
+              e.payload['period'] == 'evening',
+        ),
+        hasLength(12),
+      );
+      expect(
+        first.where(
+          (e) =>
+              e.payload['date'] == '2026-12-05' &&
+              e.payload['period'] == 'evening',
+        ),
+        hasLength(1),
+      );
+      expect(first.where((e) => e.id.startsWith('old-missed-')), hasLength(12));
+      await engine.markMissedEmaWindows();
+      await buildEngine('2026-12-06T12:01:00+05:30');
+      expect(await repository.events(type: EventType.emaMissed), first);
+    },
+  );
+
+  test(
+    'whole fifteen-day catch-up records each of the 28 scheduled EMA windows once',
+    () async {
+      await buildEngine('2026-12-16T12:00:00+05:30');
+      final missed = await repository.events(type: EventType.emaMissed);
+      expect(missed, hasLength(28));
+      expect(
+        missed
+            .map((e) => '${e.payload['date']}:${e.payload['period']}')
+            .toSet(),
+        hasLength(28),
+      );
+      await buildEngine('2026-12-17T12:00:00+05:30');
+      expect(await repository.events(type: EventType.emaMissed), missed);
+    },
+  );
+
   test('records a closed EMA window as missed exactly once', () async {
     await buildEngine('2026-12-01T11:01:00+05:30');
 

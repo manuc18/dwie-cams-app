@@ -44,13 +44,9 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!withinWindow()) return
-            val state = when (intent?.action) {
-                Intent.ACTION_SCREEN_ON -> "on"
-                Intent.ACTION_SCREEN_OFF -> "off"
-                Intent.ACTION_USER_PRESENT -> "unlocked"
-                else -> return
-            }
-            emit("screen", mapOf("state" to state, "sample_kind" to "transition"))
+            val state = ScreenBroadcastPolicy.stateFor(intent?.action) ?: return
+            emit("screen", mapOf("state" to state, "sample_kind" to "transition",
+                "screen_broadcast_provenance" to ScreenBroadcastPolicy.PROVENANCE))
             lastScreen = if (state == "unlocked") "on" else state
         }
     }
@@ -86,11 +82,10 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
     private fun registerListeners() {
         if (!screenRegistered) {
             val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_USER_PRESENT)
+                ScreenBroadcastPolicy.actions().forEach { addAction(it) }
             }
             try {
-                if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, ScreenBroadcastPolicy.receiverFlags(Build.VERSION.SDK_INT))
                 else @Suppress("DEPRECATION") app.registerReceiver(receiver, filter)
                 screenRegistered = true
             } catch (_: RuntimeException) { screenRegistered = false }
