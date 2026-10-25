@@ -158,6 +158,7 @@ final class AppUsageCollector {
           appVersion: appVersion,
           payload: {
             'category': category,
+            'category_source': 'android_application_info_v1',
             'duration_seconds': seconds,
             'interval_start': segmentStart.toIso8601String(),
             'interval_end': segmentEnd.toIso8601String(),

@@ -13,7 +13,7 @@ import zipfile
 PACKAGE = 'org.dwie.research.dwie_cams_app'
 CERTIFICATE = '49c12d9c0c565628a44452ff75d478052f5379f9275f4ae8af30fc01a07068ee'
 MARKERS = ('android_usage_events_v2', 'sensing-features-v2', 'android_sensing_monitor_v1', 'ema-missed-windows-v2')
-NATIVE_MARKERS = ('android_screen_broadcasts_v2',)
+NATIVE_MARKERS = ('android_screen_broadcasts_v2', 'dwie_background_lifecycle_v1')
 
 
 def sha256(data):
@@ -72,7 +72,7 @@ def verify_provenance(record, source, apk_hash, version, code):
 
 def source_snapshot(root):
     files = []
-    for directory in ('lib', 'android/app/src', 'scripts', 'tool', 'test', 'integration_test', 'assets'):
+    for directory in ('lib', 'android/app/src', 'scripts', 'tool', 'test', 'integration_test', 'assets', 'third_party/flutter_background'):
         path = root / directory
         if path.exists():
             files.extend(p for p in path.rglob('*') if p.is_file() and

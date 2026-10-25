@@ -43,6 +43,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Keep downloaded test SDKs/locks inside the generated build tree.
+            val testHome = rootProject.layout.buildDirectory.dir("robolectric-home").get().asFile
+            testHome.mkdirs()
+            it.systemProperty("user.home", testHome.absolutePath)
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "org.dwie.research.dwie_cams_app"
@@ -80,6 +91,8 @@ android {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 kotlin {
@@ -90,4 +103,10 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Flutter adds assets to Robolectric's test APK; Gradle 9 requires the producer
+// dependency to be explicit when Android resource-enabled unit tests are used.
+tasks.matching { it.name == "packageDebugUnitTestForUnitTest" }.configureEach {
+    dependsOn("copyFlutterAssetsDebug")
 }

@@ -118,6 +118,26 @@ void main() {
       await sub.cancel();
     },
   );
+  test(
+    'resume drains healthy native backlog before stale restart decision',
+    () async {
+      final service = make();
+      await service.start(enrollment);
+      clock = clock.add(const Duration(minutes: 40));
+      runtime.nativeRecords.add({
+        'sequence': 1,
+        'timestamp_ms': clock.toUtc().millisecondsSinceEpoch,
+        'offset_minutes': 0,
+        'kind': 'screen',
+        'payload': {'state': 'off', 'sample_kind': 'state_snapshot'},
+      });
+      await service.start(enrollment);
+      expect(runtime.openCalls, 1);
+      expect(runtime.nativeStopCalls, 0);
+      expect(await memory.events(type: EventType.screen), hasLength(1));
+      await service.dispose();
+    },
+  );
   test('out-of-window and pre-consent measurements are excluded', () async {
     final service = make();
     await service.start(enrollment);
@@ -282,19 +302,27 @@ void main() {
 class FakeRuntime implements CamsRuntime {
   @override
   Future<void> startMonitor(String id, DateTime start, DateTime end) async {}
+  final nativeRecords = <Object>[];
+  int nativeStopCalls = 0;
   @override
   Future<Map<String, Object?>> readMonitor() async => {
     'run_id': 'test',
-    'events': <Object>[],
+    'events': List<Object>.of(nativeRecords),
     'screen_listener_registered': true,
     'step_sensor_available': true,
     'step_listener_registered': true,
     'step_reading_observed': true,
   };
   @override
-  Future<void> acknowledgeMonitor(String run, int sequence) async {}
+  Future<void> acknowledgeMonitor(String run, int sequence) async {
+    nativeRecords.clear();
+  }
+
   @override
-  Future<void> stopMonitor() async {}
+  Future<void> stopMonitor() async {
+    nativeStopCalls++;
+  }
+
   final streams = <String, StreamController<core.Measurement>>{};
   String? active;
   bool background = false, allowBackground = true, failRemove = false;

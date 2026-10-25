@@ -263,6 +263,11 @@ final class CamsSensingService implements SensingService, SensingFlushService {
       await _stopRun();
       return;
     }
+    if (_started && _enrollment?.deploymentId == enrollment.deploymentId) {
+      // The native queue can remain healthy while Dart timers/UI are suspended.
+      // Drain it before deciding that the runtime needs destructive recreation.
+      await _collectNative();
+    }
     if (_started &&
         _enrollment?.deploymentId == enrollment.deploymentId &&
         _samplesStale) {

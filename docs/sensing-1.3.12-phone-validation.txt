@@ -1,0 +1,33 @@
+DWIE Study 1.3.12+18 — background continuity phone test
+
+Changes
+- Foreground service does not stop itself when the UI task is swiped away.
+- A single application-context Flutter engine survives Activity destruction and is reused on reopening; its study controller and encrypted write drain stay alive in the same Android process.
+- Native bridge uses application context and main Handler, not a destroyed Activity.
+- Repeated resumes do not acquire additional wake locks; explicit shutdown uses stopService and releases locks.
+- Native backlog is drained before deciding whether collection is stale and needs recreation.
+- Heartbeats include background_runtime_provenance=dwie_background_lifecycle_v1, process_instance_id and monitor_start_reason. Recent task-removal timestamp and previous Android process-exit reason/time are included when available within consent. No OS description, stack trace, app package or participant readings go into diagnostic preferences.
+- App-use intervals additionally identify category_source=android_application_info_v1.
+
+Limits
+The 15:23 restart in the 1.3.11 export cannot be retrospectively explained: the old build did not retain process-exit/task-removal diagnostics. The changes address verified source weaknesses, not a proved cause of that exact incident.
+The foreground service is deliberately not sticky: after actual process death a notification alone would not restore the collector. Force-stop, reboot, OS process termination and upgrades still require reopening DWIE. Do not claim automatic 15-day recovery or lossless process-death buffering. The native queue is RAM-backed; encrypted writes are drained about once per minute.
+
+Install
+Back up/export first. Install 1.3.12+18 over the existing app with the same signing key; do not uninstall, clear storage or reset the deployment. Open once and verify collection status and the persistent notification. Confirm required access remains allowed.
+
+Short test before overnight
+1. Note the start time. Lock the phone for 30–60 minutes while DWIE is backgrounded. Do not swipe, force-stop, reboot or update during this first interval.
+2. Perform 3–5 secured unlocks and a manually counted 100–200-step walk; note times and counts. Reopen normally several times.
+3. In a SEPARATE interval, note the exact time, swipe DWIE from Recents, wait at least 15 minutes (including locked-screen time and a short walk), then reopen. The study notification should remain and the same process/run should continue if Android did not kill the process. Export after a further 1–2 minutes.
+4. If the notification disappears, note the time and reopen; do not assume data continued. Preserve the export for diagnosis.
+5. Leave it overnight for 8–12 hours, export, and repeat at 24–48 hours of normal use. Include an EMA deadline and repeated ordinary app resumes to check missed-window uniqueness.
+6. Test reboot/force-stop separately, note times, and explicitly reopen afterward. Those are interruption tests, not evidence of unattended recovery.
+
+Review gates
+- Real unlocked transitions and five-minute heartbeats throughout the measured interval.
+- Monotonic counter increases during the counted walk; no fabricated deltas across unknown boundaries.
+- No unexplained process/run changes. If changed, inspect optional previous_process_exit_reason/time and last_task_removed_ms, not assumptions from permission flags.
+- One canonical EMA window per intended date/period, no newly appended duplicate missed logs.
+- Interpret coverage per interval/version, not the mixed historical deployment's whole-day partial flag.
+- Repeat the background test on a non-Samsung Android before broad onboarding, as required by the Phase 1 verification plan.

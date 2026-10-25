@@ -22,7 +22,13 @@ import java.util.UUID
  * The foreground wake-lock service remains owned by the Flutter lifecycle.
  */
 class DwieSensingMonitor(context: Context) : SensorEventListener {
+    companion object {
+        private val processInstance = UUID.randomUUID().toString()
+        private var runsStarted = 0
+    }
     private val app = context.applicationContext
+    private var runStartReason = "initial_process_monitor"
+    private var consentStartMs = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val sensors = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -71,6 +77,8 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
         require(buffer == null || buffer!!.size() == 0) { "Drain the previous sensing run first" }
         stop()
         buffer = NativeSensingBuffer(UUID.randomUUID().toString(), start, end, 4096)
+        runStartReason = if (runsStarted++ == 0) "initial_process_monitor" else "explicit_restart_same_process"
+        consentStartMs = start
         deployment = id; endMs = end; active = true
         counter = null; counterEventMs = null; lastScreen = null; lastPulse = 0
         registerListeners()
@@ -125,7 +133,25 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
                 "counter_event_age_ms" to maxOf(0L, clock - counterEventMs!!),
             ))
         }
-        emit("heartbeat", mapOf(
+        val lifecycle = mutableMapOf<String, Any>(
+            "background_runtime_provenance" to "dwie_background_lifecycle_v1",
+            "process_instance_id" to processInstance,
+            "monitor_start_reason" to runStartReason,
+        )
+        val removed = app.getSharedPreferences("dwie_background_lifecycle", Context.MODE_PRIVATE)
+            .getLong("last_task_removed_ms", 0L)
+        if (removed >= consentStartMs && removed <= clock) lifecycle["last_task_removed_ms"] = removed
+        if (Build.VERSION.SDK_INT >= 30 && lastPulse == 0L) {
+            try {
+                val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                val previous = manager.getHistoricalProcessExitReasons(app.packageName, 0, 1).firstOrNull()
+                if (previous != null && previous.timestamp >= consentStartMs && previous.timestamp <= clock) {
+                    lifecycle["previous_process_exit_reason"] = previous.reason
+                    lifecycle["previous_process_exit_timestamp_ms"] = previous.timestamp
+                }
+            } catch (_: RuntimeException) { /* Optional OS diagnostics; collection continues. */ }
+        }
+        emit("heartbeat", lifecycle + mapOf(
             "screen_listener_registered" to screenRegistered,
             "step_sensor_available" to (counterSensor != null),
             "step_listener_registered" to stepRegistered,

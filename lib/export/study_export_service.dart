@@ -1141,6 +1141,18 @@ final class StudyExportService implements StudyExporter {
         'See unit column',
       ],
       <String>[
+        'events/sensing.ndjson',
+        'payload.category_source',
+        'App-use classification source; android_application_info_v1',
+        'Android ApplicationInfo category; other includes undefined, unavailable and unmapped categories, not missing usage duration',
+      ],
+      <String>[
+        'events/coverage.ndjson',
+        'payload.background_runtime_provenance and lifecycle fields',
+        'dwie_background_lifecycle_v1; process_instance_id, monitor_start_reason, last_task_removed_ms, previous_process_exit_reason, previous_process_exit_timestamp_ms',
+        'Diagnostic UUID, initial_process_monitor or explicit_restart_same_process, UTC epoch milliseconds, Android numeric process-exit reason; optional OS diagnostics do not establish uninterrupted collection',
+      ],
+      <String>[
         'tables/sensing_daily.csv',
         'feature_version',
         'Version of the deterministic sensing feature algorithm',

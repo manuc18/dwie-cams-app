@@ -20,7 +20,7 @@ class ReleaseArtifactTests(unittest.TestCase):
         path = pathlib.Path(directory.name) / 'fixture.apk'
         with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as apk:
             apk.writestr('lib/arm64-v8a/libapp.so', payload)
-            apk.writestr('classes.dex', b'android_screen_broadcasts_v2')
+            apk.writestr('classes.dex', b' '.join(m.encode() for m in verifier.NATIVE_MARKERS))
         return path
 
     def test_rejects_v1_even_if_v2_markers_are_present(self):
@@ -46,6 +46,19 @@ class ReleaseArtifactTests(unittest.TestCase):
             apk.writestr('classes.dex',b'old native receiver')
         with self.assertRaisesRegex(ValueError,'Missing native android_screen_broadcasts_v2'):
             verifier.verify_sensing(path)
+
+    def test_missing_background_lifecycle_fix_is_rejected(self):
+        path = self.apk(b' '.join(m.encode() for m in verifier.MARKERS))
+        with zipfile.ZipFile(path, 'w') as apk:
+            apk.writestr('lib/arm64-v8a/libapp.so', b' '.join(m.encode() for m in verifier.MARKERS))
+            apk.writestr('classes.dex', b'android_screen_broadcasts_v2')
+        with self.assertRaisesRegex(ValueError, 'dwie_background_lifecycle_v1'):
+            verifier.verify_sensing(path)
+
+    def test_vendored_background_source_is_in_build_snapshot(self):
+        snapshot = verifier.source_snapshot(ROOT)
+        name = 'third_party/flutter_background/android/src/main/kotlin/de/julianassmann/flutter_background/IsolateHolderService.kt'
+        self.assertIn(name, snapshot['files'])
 
     def test_bad_identity_and_certificate_fail_closed(self):
         badging = "package: name='org.dwie.research.dwie_cams_app' versionCode='15' versionName='1.3.9'"

@@ -64,6 +64,10 @@ void main() {
       expect(events.where((e) => e.type == EventType.appUsage), hasLength(1));
       expect(events.first.payload['duration_seconds'], 120);
       expect(
+        events.first.payload['category_source'],
+        'android_application_info_v1',
+      );
+      expect(
         events.first.payload['usage_provenance'],
         'android_usage_events_v2',
       );
