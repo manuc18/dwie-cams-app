@@ -1,12 +1,43 @@
 import 'package:flutter/services.dart';
 
 import 'sensing_service.dart';
+import 'native_sensing_collector.dart';
 
-final class AndroidStudyBridge implements AppCategoryLookup {
+final class AndroidStudyBridge
+    implements AppCategoryLookup, NativeSensingSource {
   AndroidStudyBridge({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('org.dwie.research/study');
 
   final MethodChannel _channel;
+
+  @override
+  Future<void> startMonitor(
+    String deploymentId,
+    DateTime start,
+    DateTime end,
+  ) => _channel.invokeMethod<void>('startSensingMonitor', {
+    'deployment_id': deploymentId,
+    'start_ms': (start.microsecondsSinceEpoch + 999) ~/ 1000,
+    'end_ms': end.millisecondsSinceEpoch,
+  });
+  @override
+  Future<Map<String, Object?>> readMonitor() async {
+    final result = await _channel.invokeMapMethod<String, Object?>(
+      'readSensingMonitor',
+    );
+    if (result == null) throw StateError('Native sensing unavailable');
+    return result;
+  }
+
+  @override
+  Future<void> acknowledgeMonitor(String run, int sequence) =>
+      _channel.invokeMethod<void>('ackSensingMonitor', {
+        'run_id': run,
+        'sequence': sequence,
+      });
+  @override
+  Future<void> stopMonitor() =>
+      _channel.invokeMethod<void>('stopSensingMonitor');
 
   Future<Map<String, Object?>> readAppUsage({
     required DateTime start,

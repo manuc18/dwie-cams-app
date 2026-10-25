@@ -27,6 +27,85 @@ void main() {
         payload: payload,
       );
 
+  test(
+    'native snapshots bound screen time without inventing sessions or bridging gaps',
+    () {
+      Map<String, Object?> payload(
+        String state, {
+        bool gap = false,
+        String run = 'r',
+      }) => {
+        'sensing_provenance': 'android_sensing_monitor_v1',
+        'monitor_run_id': run,
+        'state': state,
+        'sample_kind': 'state_snapshot',
+        'continuity_gap': gap,
+      };
+      final result = SensingFeatureDeriver.derive([
+        event(
+          EventType.screen,
+          '2026-12-01T09:00:00+05:30',
+          payload('on', gap: true),
+        ),
+        event(EventType.screen, '2026-12-01T09:05:00+05:30', payload('on')),
+        event(EventType.screen, '2026-12-01T10:05:00+05:30', payload('off')),
+        event(EventType.screen, '2026-12-01T10:10:00+05:30', payload('off')),
+        event(
+          EventType.screen,
+          '2026-12-01T10:15:00+05:30',
+          payload('on', run: 'new'),
+        ),
+      ]);
+      expect(result.daily.single['screen_on_seconds'], 300);
+      expect(result.daily.single['screen_unlock_count'], 0);
+      expect(result.daily.single['screen_session_count'], 0);
+      expect(result.coverage.single['screen_snapshot_count'], 5);
+      expect(result.coverage.single['screen_observed_seconds'], 600);
+      expect(result.coverage.single['screen_gap_count'], 2);
+    },
+  );
+  test(
+    'native steps preserve stationary observations and exclude listener gaps',
+    () {
+      Map<String, Object?> payload(int steps, int epoch) => {
+        'sensing_provenance': 'android_sensing_monitor_v1',
+        'monitor_run_id': 'r',
+        'step_listener_epoch': epoch,
+        'steps_since_reboot': steps,
+      };
+      final result = SensingFeatureDeriver.derive([
+        event(EventType.steps, '2026-12-01T09:00:00+05:30', payload(100, 1)),
+        event(EventType.steps, '2026-12-01T09:05:00+05:30', payload(100, 1)),
+        event(EventType.steps, '2026-12-01T09:10:00+05:30', payload(120, 1)),
+        event(EventType.steps, '2026-12-01T09:15:00+05:30', payload(200, 2)),
+        event(EventType.steps, '2026-12-01T10:15:00+05:30', payload(300, 2)),
+      ]);
+      expect(result.daily.single['step_delta'], 20);
+      expect(result.coverage.single['step_gap_count'], 2);
+      expect(result.coverage.single['step_unallocated_delta'], 180);
+    },
+  );
+
+  test('old cached step snapshots explicitly mark coverage partial', () {
+    final result = SensingFeatureDeriver.derive([
+      event(EventType.steps, '2026-12-01T09:00:00+05:30', {
+        'steps_since_reboot': 100,
+        'sensing_provenance': 'android_sensing_monitor_v1',
+        'monitor_run_id': 'r',
+        'step_listener_epoch': 1,
+        'counter_event_age_ms': 0,
+      }),
+      event(EventType.steps, '2026-12-01T09:05:00+05:30', {
+        'steps_since_reboot': 100,
+        'sensing_provenance': 'android_sensing_monitor_v1',
+        'monitor_run_id': 'r',
+        'step_listener_epoch': 1,
+        'counter_event_age_ms': 900000,
+      }),
+    ]);
+    expect(result.coverage.single['step_stale_snapshot_count'], 1);
+    expect(result.coverage.single['step_coverage_state'], 'partial');
+  });
   test('derives screen sessions, time blocks, and pairing coverage', () {
     final bundle = SensingFeatureDeriver.derive(<StudyEvent>[
       event(EventType.screen, '2026-12-01T00:00:00+05:30', const {

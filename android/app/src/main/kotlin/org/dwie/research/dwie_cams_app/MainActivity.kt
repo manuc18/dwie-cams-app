@@ -14,6 +14,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        // Holds only applicationContext; no Activity/engine reference survives.
+        private var sensingMonitor: DwieSensingMonitor? = null
+    }
     private val channelName = "org.dwie.research/study"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -21,6 +25,29 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "startSensingMonitor", "readSensingMonitor", "ackSensingMonitor", "stopSensingMonitor" -> {
+                        try {
+                            val values = call.arguments as? Map<*, *>
+                            val monitor = sensingMonitor ?: DwieSensingMonitor(applicationContext).also { sensingMonitor = it }
+                            when (call.method) {
+                                "startSensingMonitor" -> {
+                                    val args = requireNotNull(values)
+                                    monitor.start(args["deployment_id"] as String,
+                                        (args["start_ms"] as Number).toLong(), (args["end_ms"] as Number).toLong())
+                                    result.success(null)
+                                }
+                                "readSensingMonitor" -> result.success(monitor.read())
+                                "ackSensingMonitor" -> {
+                                    val args = requireNotNull(values)
+                                    monitor.acknowledge(args["run_id"] as String, (args["sequence"] as Number).toLong())
+                                    result.success(null)
+                                }
+                                else -> { monitor.stop(); result.success(null) }
+                            }
+                        } catch (_: Exception) {
+                            result.error("native_sensing_failed", "Native sensing monitor could not complete the request.", null)
+                        }
+                    }
                     "hasUsageAccess" -> result.success(hasUsageAccess())
                     "readAppUsage" -> readAppUsage(call.arguments, result)
                     "openUsageAccessSettings" -> {

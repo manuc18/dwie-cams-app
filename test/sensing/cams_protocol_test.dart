@@ -42,12 +42,19 @@ void main() {
     );
     expect(
       control.task!.measures!.map((measure) => measure.type),
-      containsAll(<String>[
-        DeviceSamplingPackage.HEARTBEAT,
-        DeviceSamplingPackage.BATTERY_STATE,
-        DeviceSamplingPackage.SCREEN_EVENT,
-        SensorSamplingPackage.STEP_EVENT,
-      ]),
+      containsAll(<String>[DeviceSamplingPackage.BATTERY_STATE]),
+    );
+    expect(
+      control.task!.measures!.map((measure) => measure.type),
+      isNot(
+        contains(
+          anyOf(
+            DeviceSamplingPackage.HEARTBEAT,
+            DeviceSamplingPackage.SCREEN_EVENT,
+            SensorSamplingPackage.STEP_EVENT,
+          ),
+        ),
+      ),
     );
   });
 }

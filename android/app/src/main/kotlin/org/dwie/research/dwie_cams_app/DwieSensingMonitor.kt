@@ -1,0 +1,181 @@
+package org.dwie.research.dwie_cams_app
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import java.util.TimeZone
+import java.util.UUID
+
+/** Application-context listeners survive Activity backgrounding/recreation.
+ * No participant readings are written to plaintext files or preferences.
+ * The foreground wake-lock service remains owned by the Flutter lifecycle.
+ */
+class DwieSensingMonitor(context: Context) : SensorEventListener {
+    private val app = context.applicationContext
+    private val handler = Handler(Looper.getMainLooper())
+    private val sensors = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private var buffer: NativeSensingBuffer? = null
+    private var deployment: String? = null
+    private var endMs = 0L
+    private var active = false
+    private var screenRegistered = false
+    private var stepRegistered = false
+    private var counter: Long? = null
+    private var counterEventMs: Long? = null
+    private var listenerEpoch = 0L
+    private var lastScreen: String? = null
+    private var lastPulse = 0L
+    private val counterSensor get() = sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+    private fun activityAllowed() = Build.VERSION.SDK_INT < 29 ||
+        app.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!withinWindow()) return
+            val state = when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> "on"
+                Intent.ACTION_SCREEN_OFF -> "off"
+                Intent.ACTION_USER_PRESENT -> "unlocked"
+                else -> return
+            }
+            emit("screen", mapOf("state" to state, "sample_kind" to "transition"))
+            lastScreen = if (state == "unlocked") "on" else state
+        }
+    }
+    private val pulse = object : Runnable {
+        override fun run() {
+            if (!withinWindow()) { stop(); return }
+            val period = 5L * 60 * 1000
+            if (lastPulse == 0L || System.currentTimeMillis() - lastPulse >= period) sample()
+            handler.postDelayed(this, maxOf(1000L, period - (System.currentTimeMillis() - lastPulse)))
+        }
+    }
+    private val expiry = Runnable { stop() }
+
+    fun start(id: String, start: Long, end: Long) {
+        val clock = System.currentTimeMillis()
+        require(id.isNotBlank() && start >= 0 && start <= clock && clock < end)
+        if (active && deployment == id) {
+            registerListeners()
+            if (clock - lastPulse >= 5L * 60 * 1000) sample()
+            return
+        }
+        require(buffer == null || buffer!!.size() == 0) { "Drain the previous sensing run first" }
+        stop()
+        buffer = NativeSensingBuffer(UUID.randomUUID().toString(), start, end, 4096)
+        deployment = id; endMs = end; active = true
+        counter = null; counterEventMs = null; lastScreen = null; lastPulse = 0
+        registerListeners()
+        pulse.run()
+        handler.postDelayed(expiry, end - clock)
+    }
+    private fun withinWindow() = active && System.currentTimeMillis() < endMs
+
+    private fun registerListeners() {
+        if (!screenRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                else @Suppress("DEPRECATION") app.registerReceiver(receiver, filter)
+                screenRegistered = true
+            } catch (_: RuntimeException) { screenRegistered = false }
+        }
+        if (!activityAllowed()) {
+            if (stepRegistered) sensors.unregisterListener(this)
+            stepRegistered = false; counter = null; counterEventMs = null
+        }
+        if (!stepRegistered && activityAllowed()) {
+            val sensor = counterSensor
+            if (sensor != null) {
+                try {
+                    stepRegistered = sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 0, handler)
+                    if (stepRegistered) listenerEpoch++
+                } catch (_: RuntimeException) { stepRegistered = false }
+            }
+        }
+    }
+    private fun emit(kind: String, payload: Map<String, Any>, at: Long = System.currentTimeMillis()) {
+        if (!withinWindow()) return
+        buffer?.append(kind, at, TimeZone.getDefault().getOffset(at) / 60000, payload)
+    }
+    private fun sample() {
+        if (!withinWindow()) return
+        registerListeners()
+        val clock = System.currentTimeMillis()
+        val state = if (power.isInteractive) "on" else "off"
+        val gap = lastPulse == 0L || clock - lastPulse > 10L * 60 * 1000 ||
+            (lastScreen != null && lastScreen != state)
+        emit("screen", mapOf("state" to state, "sample_kind" to "state_snapshot", "continuity_gap" to gap))
+        // A repeated counter is a snapshot of the latest received cumulative
+        // value under an active listener, not fabricated historical step events.
+        if (stepRegistered && counter != null) {
+            emit("steps", mapOf(
+                "steps_since_reboot" to counter!!, "sample_kind" to "counter_snapshot",
+                "last_counter_event_ms" to counterEventMs!!, "step_listener_epoch" to listenerEpoch,
+                "counter_event_age_ms" to maxOf(0L, clock - counterEventMs!!),
+            ))
+        }
+        emit("heartbeat", mapOf(
+            "screen_listener_registered" to screenRegistered,
+            "step_sensor_available" to (counterSensor != null),
+            "step_listener_registered" to stepRegistered,
+            "step_reading_observed" to (counter != null),
+            "gap_since_previous_pulse_ms" to if (lastPulse == 0L) 0L else maxOf(0L, clock - lastPulse),
+        ))
+        lastScreen = state; lastPulse = clock
+    }
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!withinWindow() || !stepRegistered || event.sensor.type != Sensor.TYPE_STEP_COUNTER || event.values.isEmpty()) return
+        val value = event.values[0].toDouble()
+        if (!value.isFinite() || value < 0) return
+        val changed = counter != value.toLong()
+        counter = value.toLong()
+        counterEventMs = System.currentTimeMillis()
+        if (changed) emit("steps", mapOf(
+            "steps_since_reboot" to counter!!, "sample_kind" to "counter_event",
+            "step_listener_epoch" to listenerEpoch, "sensor_elapsed_timestamp_ns" to event.timestamp,
+            "last_counter_event_ms" to counterEventMs!!,
+        ))
+    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    fun read(): Map<String, Any?> {
+        if (active && !withinWindow()) stop()
+        if (active && System.currentTimeMillis() - lastPulse >= 5L * 60 * 1000) sample()
+        val queue = buffer ?: throw IllegalStateException("Monitor not started")
+        return mapOf(
+            "run_id" to queue.runId, "events" to queue.peek(512), "pending_count" to queue.size(),
+            "dropped_events" to queue.dropped, "active" to active,
+            "screen_listener_registered" to screenRegistered,
+            "step_sensor_available" to (counterSensor != null),
+            "step_listener_registered" to stepRegistered,
+            "step_reading_observed" to (counter != null),
+        )
+    }
+    fun acknowledge(run: String, sequence: Long) { buffer?.acknowledge(run, sequence) }
+    fun stop() {
+        if (withinWindow()) sample()
+        active = false
+        handler.removeCallbacks(pulse); handler.removeCallbacks(expiry)
+        if (screenRegistered) {
+            try { app.unregisterReceiver(receiver) } catch (_: IllegalArgumentException) {}
+        }
+        sensors.unregisterListener(this)
+        screenRegistered = false; stepRegistered = false
+    }
+}

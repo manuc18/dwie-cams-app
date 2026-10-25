@@ -29,12 +29,13 @@ class ReleaseArtifactTests(unittest.TestCase):
 
     def test_missing_required_sensing_marker_cannot_pass(self):
         for payload, missing in [(b'sensing-features-v2', 'android_usage_events_v2'),
-                                 (b'android_usage_events_v2', 'sensing-features-v2')]:
+                                 (b'android_usage_events_v2', 'sensing-features-v2'),
+                                 (b'android_usage_events_v2 sensing-features-v2', 'android_sensing_monitor_v1')]:
             with self.assertRaisesRegex(ValueError, missing):
                 verifier.verify_sensing(self.apk(payload))
 
     def test_compressed_binary_markers_are_checked(self):
-        verifier.verify_sensing(self.apk(b'android_usage_events_v2 sensing-features-v2'))
+        verifier.verify_sensing(self.apk(b'android_usage_events_v2 sensing-features-v2 android_sensing_monitor_v1'))
 
     def test_bad_identity_and_certificate_fail_closed(self):
         badging = "package: name='org.dwie.research.dwie_cams_app' versionCode='15' versionName='1.3.9'"

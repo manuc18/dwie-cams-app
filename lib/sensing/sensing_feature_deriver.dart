@@ -29,11 +29,20 @@ abstract final class SensingFeatureDeriver {
   static SensingFeatureBundle derive(Iterable<StudyEvent> source) {
     final events =
         source.where((event) => _sensingTypes.contains(event.type)).toList()
-          ..sort(
-            (first, second) => first.sourceTime.utcTimestamp.compareTo(
+          ..sort((first, second) {
+            final time = first.sourceTime.utcTimestamp.compareTo(
               second.sourceTime.utcTimestamp,
-            ),
-          );
+            );
+            if (time != 0) return time;
+            if (first.payload['monitor_run_id'] != null &&
+                first.payload['monitor_run_id'] ==
+                    second.payload['monitor_run_id']) {
+              final a = first.payload['native_sequence'];
+              final b = second.payload['native_sequence'];
+              if (a is int && b is int) return a.compareTo(b);
+            }
+            return first.id.compareTo(second.id);
+          });
     final days = <String, _DayBucket>{};
     final hours = <String, _HourBucket>{};
     _DayBucket dayForEvent(StudyEvent event) {
@@ -112,9 +121,96 @@ abstract final class SensingFeatureDeriver {
       return end.difference(cursor) <= const Duration(minutes: 30);
     }
 
+    // Native snapshots bound observed time without inventing unlocks or new
+    // sessions. Never bridge an engine/listener restart or an unobserved gap.
+    StudyEvent? previousNative, nativeSessionStart;
+    for (final current in events.where(
+      (event) =>
+          event.type == EventType.screen &&
+          event.payload['sensing_provenance'] == 'android_sensing_monitor_v1',
+    )) {
+      final day = dayForEvent(current);
+      final snapshot = current.payload['sample_kind'] == 'state_snapshot';
+      final state = current.payload['state'];
+      if (snapshot) {
+        day.screenSnapshotCount++;
+      } else {
+        day.screenEventCount++;
+        if (state == 'unlocked') day.screenUnlockCount++;
+      }
+      final previous = previousNative;
+      final gap = previous == null
+          ? Duration.zero
+          : current.sourceTime.utcTimestamp.difference(
+              previous.sourceTime.utcTimestamp,
+            );
+      final continuous =
+          previous != null &&
+          previous.payload['monitor_run_id'] ==
+              current.payload['monitor_run_id'] &&
+          current.payload['continuity_gap'] != true &&
+          gap >= Duration.zero &&
+          gap <= const Duration(minutes: 10);
+      if (continuous) {
+        final on = previous.payload['state'] != 'off';
+        _allocateInterval(
+          _Interval(
+            startUtc: previous.sourceTime.utcTimestamp,
+            endUtc: current.sourceTime.utcTimestamp,
+            offsetMinutes: previous.sourceTime.sourceOffsetMinutes,
+          ),
+          days,
+          hours,
+          previous.studyDay,
+          (bucket, hour, duration) {
+            bucket.screenObserved = hour.screenObserved = true;
+            bucket.screenObservedSeconds += duration;
+            if (!on) return;
+            bucket.screenOnSeconds += duration;
+            hour.screenOnSeconds += duration;
+            switch (hour.hour) {
+              case < 6:
+                bucket.screenLateNightSeconds += duration;
+              case < 12:
+                bucket.screenMorningSeconds += duration;
+              case < 18:
+                bucket.screenAfternoonSeconds += duration;
+              default:
+                bucket.screenEveningSeconds += duration;
+            }
+          },
+        );
+      } else if (previous != null) {
+        day.screenGapCount++;
+        nativeSessionStart = null;
+      } else if (state != 'off') {
+        day.screenLeftCensoredCount++;
+      }
+      if (!snapshot && state == 'on') nativeSessionStart ??= current;
+      if (!snapshot && state == 'off') {
+        final session = nativeSessionStart;
+        if (session != null && continuous) {
+          dayForEvent(session).screenSessionDurations.add(
+            current.sourceTime.utcTimestamp
+                .difference(session.sourceTime.utcTimestamp)
+                .inSeconds,
+          );
+        } else {
+          day.screenUnpairedOffCount++;
+        }
+        nativeSessionStart = null;
+      }
+      previousNative = current;
+    }
+    if (nativeSessionStart != null) {
+      dayForEvent(nativeSessionStart).screenOpenSessionCount++;
+    }
+
     StudyEvent? openScreen;
     for (final event in events.where(
-      (event) => event.type == EventType.screen,
+      (event) =>
+          event.type == EventType.screen &&
+          event.payload['sensing_provenance'] != 'android_sensing_monitor_v1',
     )) {
       final day = dayForEvent(event);
       day.screenEventCount++;
@@ -360,7 +456,12 @@ abstract final class SensingFeatureDeriver {
         })
         .toList(growable: false);
     for (final event in stepEvents) {
-      dayForEvent(event).stepSampleCount++;
+      final bucket = dayForEvent(event);
+      bucket.stepSampleCount++;
+      final age = event.payload['counter_event_age_ms'];
+      if (age is num && age > const Duration(minutes: 10).inMilliseconds) {
+        bucket.stepStaleSnapshotCount++;
+      }
     }
     for (var index = 1; index < stepEvents.length; index++) {
       final previous = stepEvents[index - 1];
@@ -379,7 +480,24 @@ abstract final class SensingFeatureDeriver {
       final gap = current.sourceTime.utcTimestamp.difference(
         previous.sourceTime.utcTimestamp,
       );
-      if (gap > const Duration(hours: 2) || gap <= Duration.zero) {
+      final currentNative =
+          current.payload['sensing_provenance'] == 'android_sensing_monitor_v1';
+      final previousNative =
+          previous.payload['sensing_provenance'] ==
+          'android_sensing_monitor_v1';
+      final nativeBoundary =
+          (currentNative || previousNative) &&
+          (current.payload['monitor_run_id'] !=
+                  previous.payload['monitor_run_id'] ||
+              current.payload['step_listener_epoch'] !=
+                  previous.payload['step_listener_epoch']);
+      if (!nativeBoundary && gap == Duration.zero && delta == 0) continue;
+      if (gap >
+              (currentNative
+                  ? const Duration(minutes: 10)
+                  : const Duration(hours: 2)) ||
+          gap <= Duration.zero ||
+          nativeBoundary) {
         day.stepGapCount++;
         day.stepUnallocatedDelta += delta;
         continue;
@@ -514,14 +632,21 @@ abstract final class SensingFeatureDeriver {
       'study_day': day.studyDay,
       'local_date': day.localDate,
       'screen_event_count': day.screenEventCount,
+      'screen_snapshot_count': day.screenSnapshotCount,
+      'screen_observed_seconds': day.screenObservedSeconds,
+      'screen_left_censored_count': day.screenLeftCensoredCount,
       'screen_unpaired_off_count': day.screenUnpairedOffCount,
       'screen_open_session_count': day.screenOpenSessionCount,
       'screen_gap_count': day.screenGapCount,
-      'screen_coverage_state': day.screenEventCount == 0 && !day.screenObserved
+      'screen_coverage_state':
+          day.screenEventCount == 0 &&
+              day.screenSnapshotCount == 0 &&
+              !day.screenObserved
           ? 'missing'
           : day.screenUnpairedOffCount > 0 ||
                 day.screenOpenSessionCount > 0 ||
-                day.screenGapCount > 0
+                day.screenGapCount > 0 ||
+                day.screenLeftCensoredCount > 0
           ? 'partial'
           : 'observed',
       'app_interval_count': day.appIntervalCount,
@@ -546,6 +671,7 @@ abstract final class SensingFeatureDeriver {
           ? 'missing'
           : 'observed',
       'step_sample_count': day.stepSampleCount,
+      'step_stale_snapshot_count': day.stepStaleSnapshotCount,
       'step_reset_count': day.stepResetCount,
       'step_gap_count': day.stepGapCount,
       'step_unallocated_delta': day.stepUnallocatedDelta,
@@ -553,7 +679,8 @@ abstract final class SensingFeatureDeriver {
       'screen_walking_proxy_supported': false,
       'step_coverage_state': day.stepSampleCount == 0
           ? 'missing'
-          : day.stepGapCount > 0 ||
+          : day.stepStaleSnapshotCount > 0 ||
+                day.stepGapCount > 0 ||
                 day.stepResetCount > 0 ||
                 day.stepUnallocatedDelta > 0 ||
                 day.stepHourlyUnallocatedDelta > 0
@@ -687,6 +814,10 @@ final class _DayBucket {
   int appUnverifiableIntervalCount = 0;
   int appOverlappingIntervalCount = 0;
   int stepSampleCount = 0;
+  int stepStaleSnapshotCount = 0;
+  int screenSnapshotCount = 0;
+  int screenObservedSeconds = 0;
+  int screenLeftCensoredCount = 0;
   int stepDelta = 0;
   int stepResetCount = 0;
   int stepGapCount = 0;

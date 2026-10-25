@@ -280,6 +280,21 @@ void main() {
 }
 
 class FakeRuntime implements CamsRuntime {
+  @override
+  Future<void> startMonitor(String id, DateTime start, DateTime end) async {}
+  @override
+  Future<Map<String, Object?>> readMonitor() async => {
+    'run_id': 'test',
+    'events': <Object>[],
+    'screen_listener_registered': true,
+    'step_sensor_available': true,
+    'step_listener_registered': true,
+    'step_reading_observed': true,
+  };
+  @override
+  Future<void> acknowledgeMonitor(String run, int sequence) async {}
+  @override
+  Future<void> stopMonitor() async {}
   final streams = <String, StreamController<core.Measurement>>{};
   String? active;
   bool background = false, allowBackground = true, failRemove = false;

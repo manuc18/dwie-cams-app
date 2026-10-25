@@ -1,0 +1,19 @@
+DWIE 1.3.10+16 — phone validation before participant onboarding
+
+Install as an update over the existing production-signed app. Do not uninstall or clear storage: existing study records must remain. Keep a backup encrypted export first.
+
+What changed
+Screen transitions use an application-context Android receiver plus 5-minute state snapshots. The cumulative Android step counter is registered directly; actual counter callbacks and cached snapshots are labeled separately. A native 5-minute heartbeat exposes screen/step registration and timing independently of battery/connectivity. Flutter drains the native queue every minute and during resume/export/stop, acknowledges only after encrypted commit, and uses stable IDs to deduplicate retries. Coverage excludes process/listener boundaries and long unobserved intervals. There is no plaintext sensor spool.
+
+Quick test (15–20 minutes)
+1. Confirm version 1.3.10 (16). Confirm all study permissions, Usage access, unrestricted battery/background operation and the ongoing collection notification.
+2. Open the app, lock/unlock the phone 3 times with roughly 30-second intervals. Walk 100–200 steps with the phone. Leave the app in the background for at least 10 minutes, then reopen and export.
+3. In the export, screen.ndjson must contain transition records plus state_snapshot records. Unlocks must come from actual unlocked transitions. coverage table should contain screen_snapshot_count and screen_observed_seconds. The count is observed duration, not permission uptime.
+4. steps.ndjson must contain steps_since_reboot with sensing_provenance=android_sensing_monitor_v1. The first reading establishes a baseline. Subsequent counter_event records should increase after walking. counter_snapshot records can repeat the last reading; inspect last_counter_event_ms/counter_event_age_ms. Repeated values alone do not prove no walking. Missing step hardware must report step_sensor_unsupported.
+5. collection_health.ndjson should contain native heartbeat records about 5 minutes apart while running, with screen_listener_registered=true and (on a supported, permitted phone) step_listener_registered=true. Inspect gap_since_previous_pulse_ms. Verify no duplicate event IDs and no samples outside the study consent window.
+
+Overnight test (required before onboarding)
+Leave the app backgrounded with screen off overnight, including time off charge, normal phone use, and a walk next morning. Export and inspect heartbeat gaps, known screen intervals, step increases and retained questionnaire/task data. Compare screen times and steps with your actions. A simulated 15-day test checks software boundaries only; it is not a 15-day hardware endurance test.
+
+Interruption handling
+After reboot or Android Stop/force stop, reopen the app and verify collection. Native RAM records pending encrypted commit can be lost when Android kills the process. New monitor run IDs and listener epochs prevent treating that period as observed. Battery exemption/foreground service reduces interruptions but cannot guarantee uninterrupted 15-day collection on every Android manufacturer. Do not infer stress, fatigue or burnout directly from these sensing features; combine them with study task/questionnaire responses.

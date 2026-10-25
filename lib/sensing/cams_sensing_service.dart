@@ -12,6 +12,7 @@ import '../study/study_models.dart';
 import 'android_study_bridge.dart';
 import 'app_usage_collector.dart';
 import 'sensing_service.dart';
+import 'native_sensing_collector.dart';
 
 /// App usage is intentionally absent: Android daily usage buckets are not
 /// interval measurements. The consent-bounded event collector handles usage.
@@ -27,10 +28,7 @@ SmartphoneStudyProtocol buildDwieProtocol(Enrollment enrollment) {
     ImmediateTrigger(),
     BackgroundTask(
       measures: [
-        Measure(type: DeviceSamplingPackage.HEARTBEAT),
         Measure(type: DeviceSamplingPackage.BATTERY_STATE),
-        Measure(type: DeviceSamplingPackage.SCREEN_EVENT),
-        Measure(type: SensorSamplingPackage.STEP_EVENT),
         Measure(type: ConnectivitySamplingPackage.CONNECTIVITY),
       ],
     ),
@@ -40,7 +38,7 @@ SmartphoneStudyProtocol buildDwieProtocol(Enrollment enrollment) {
 }
 
 /// Runtime seam keeps native SDK lifecycle separate from mapping/persistence.
-abstract interface class CamsRuntime {
+abstract interface class CamsRuntime implements NativeSensingSource {
   Future<void> configure();
   Future<bool> enableBackground();
   Future<void> disableBackground();
@@ -52,6 +50,18 @@ abstract interface class CamsRuntime {
 }
 
 final class _SdkRuntime implements CamsRuntime {
+  _SdkRuntime(this.bridge);
+  final AndroidStudyBridge bridge;
+  @override
+  Future<void> startMonitor(String id, DateTime start, DateTime end) =>
+      bridge.startMonitor(id, start, end);
+  @override
+  Future<Map<String, Object?>> readMonitor() => bridge.readMonitor();
+  @override
+  Future<void> acknowledgeMonitor(String run, int sequence) =>
+      bridge.acknowledgeMonitor(run, sequence);
+  @override
+  Future<void> stopMonitor() => bridge.stopMonitor();
   final SmartPhoneClientManager _client = SmartPhoneClientManager();
   SmartphoneStudy? _study;
   SmartphoneStudyController? _controller;
@@ -161,7 +171,7 @@ final class CamsSensingService implements SensingService, SensingFlushService {
        _androidBridge = androidBridge,
        _appVersion = appVersion,
        _newId = newId,
-       _runtime = runtime ?? _SdkRuntime(),
+       _runtime = runtime ?? _SdkRuntime(androidBridge),
        _now = now ?? DateTime.now,
        _usageReader = usageReader ?? androidBridge.readAppUsage;
   final String? sensingLeasePath;
@@ -182,8 +192,9 @@ final class CamsSensingService implements SensingService, SensingFlushService {
   CamsMeasurementMapper? _mapper;
   Enrollment? _enrollment;
   AppUsageCollector? _usage;
+  NativeSensingCollector? _native;
   DateTime? _start, _end, _lastSample, _runStartedAt;
-  Timer? _usageTimer, _expiryTimer, _watchdog;
+  Timer? _usageTimer, _expiryTimer, _watchdog, _nativeTimer;
   bool _accepting = false, _started = false, _paused = false, _closed = false;
   String? _usageError;
   final _diagnostics = <String>{};
@@ -268,6 +279,7 @@ final class CamsSensingService implements SensingService, SensingFlushService {
       _accepting = true;
       _paused = false;
       _runtime.resume();
+      await _native?.begin();
       _scheduleTimers();
       await _collectUsage();
       _report();
@@ -313,6 +325,15 @@ final class CamsSensingService implements SensingService, SensingFlushService {
       end: _end!,
       now: _now,
     );
+    _native = NativeSensingCollector(
+      repository: _repository,
+      source: _runtime,
+      enrollment: enrollment,
+      appVersion: _appVersion,
+      start: _start!,
+      end: _end!,
+      now: _now,
+    );
     try {
       final leasePath = sensingLeasePath;
       if (leasePath != null) {
@@ -324,6 +345,8 @@ final class CamsSensingService implements SensingService, SensingFlushService {
       if (!await _runtime.enableBackground()) {
         throw StateError('Background unavailable');
       }
+      await _native!.begin();
+      _lastSample = _native!.lastSampleAt;
       final stream = await _runtime.openStudy(enrollment);
       _accepting = true;
       _subscription = stream.listen(
@@ -432,6 +455,22 @@ final class CamsSensingService implements SensingService, SensingFlushService {
     }
   }
 
+  Future<void> _collectNative() async {
+    final native = _native;
+    if (native == null) return;
+    try {
+      await native.collect();
+      final sample = native.lastSampleAt;
+      if (sample != null &&
+          (_lastSample == null || sample.isAfter(_lastSample!))) {
+        _lastSample = sample;
+      }
+    } on Object {
+      _queueDiagnostic('native_sensing_unavailable');
+    }
+    _report();
+  }
+
   bool get _samplesStale {
     final last = _lastSample ?? _runStartedAt;
     if (last == null) return false;
@@ -445,6 +484,11 @@ final class CamsSensingService implements SensingService, SensingFlushService {
     if (_closed) return;
     if (_writeFailure != null) {
       _signal('sensing_storage_failed');
+      return;
+    }
+    final nativeCode = _native?.healthCode();
+    if (nativeCode != null) {
+      _signal(nativeCode);
       return;
     }
     if (_usageError != null) {
@@ -483,6 +527,9 @@ final class CamsSensingService implements SensingService, SensingFlushService {
   }
 
   void _scheduleTimers() {
+    _nativeTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(_collectNative());
+    });
     _usageTimer ??= Timer.periodic(const Duration(minutes: 15), (_) {
       unawaited(_collectUsage());
     });
@@ -509,6 +556,8 @@ final class CamsSensingService implements SensingService, SensingFlushService {
   }
 
   void _cancelTimers() {
+    _nativeTimer?.cancel();
+    _nativeTimer = null;
     _usageTimer?.cancel();
     _usageTimer = null;
     _watchdog?.cancel();
@@ -521,6 +570,10 @@ final class CamsSensingService implements SensingService, SensingFlushService {
   Future<void> flush() async {
     await _lifecycle;
     if (_started && !_paused) await _collectUsage();
+    if (_started && !_paused) await _collectNative();
+    if (_native?.errorCode == 'native_sensing_unavailable') {
+      throw StateError('Native sensing writes could not be flushed');
+    }
     await _usage?.flush();
     await _writes;
     if (_writeFailure != null) {
@@ -534,6 +587,7 @@ final class CamsSensingService implements SensingService, SensingFlushService {
     _accepting = false;
     _runtime.pause();
     _cancelTimers();
+    await _native?.stop();
     await _collectUsage();
     await _writes;
     await _runtime.disableBackground();
@@ -552,6 +606,7 @@ final class CamsSensingService implements SensingService, SensingFlushService {
     await _subscription?.cancel();
     _subscription = null;
     try {
+      await _native?.stop();
       if (_started) await _collectUsage();
       await _usage?.flush();
       await _writes;
@@ -573,7 +628,11 @@ final class CamsSensingService implements SensingService, SensingFlushService {
 
   Future<void> _cleanupRuntime() async {
     try {
-      await _runtime.removeStudies();
+      try {
+        await _native?.stop();
+      } finally {
+        await _runtime.removeStudies();
+      }
     } finally {
       try {
         await _runtime.disableBackground();
