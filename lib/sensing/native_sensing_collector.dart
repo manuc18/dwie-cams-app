@@ -40,8 +40,13 @@ final class NativeSensingCollector {
 
   Future<void> begin() async {
     if (!_initialized) {
-      for (final event in await repository.events()) {
-        if (event.id.startsWith('native:')) _seen.add(event.id);
+      final repo = repository;
+      if (repo is StudyControlReader) {
+        _seen.addAll(await (repo as StudyControlReader).eventIds());
+      } else {
+        for (final event in await repository.events()) {
+          if (event.id.startsWith('native:')) _seen.add(event.id);
+        }
       }
       _initialized = true;
     }

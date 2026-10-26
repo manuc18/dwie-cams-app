@@ -37,7 +37,7 @@ class ReleaseArtifactTests(unittest.TestCase):
                 verifier.verify_sensing(self.apk(payload))
 
     def test_compressed_binary_markers_are_checked(self):
-        verifier.verify_sensing(self.apk(b'android_usage_events_v2 sensing-features-v2 android_sensing_monitor_v1 ema-missed-windows-v2'))
+        verifier.verify_sensing(self.apk(b' '.join(m.encode() for m in verifier.MARKERS)))
 
     def test_missing_native_unlock_fix_is_rejected(self):
         path = self.apk(b' '.join(m.encode() for m in verifier.MARKERS))
@@ -51,7 +51,7 @@ class ReleaseArtifactTests(unittest.TestCase):
         path = self.apk(b' '.join(m.encode() for m in verifier.MARKERS))
         with zipfile.ZipFile(path, 'w') as apk:
             apk.writestr('lib/arm64-v8a/libapp.so', b' '.join(m.encode() for m in verifier.MARKERS))
-            apk.writestr('classes.dex', b'android_screen_broadcasts_v2')
+            apk.writestr('classes.dex', b'android_screen_broadcasts_v2 step-counter-checkpoints-v1')
         with self.assertRaisesRegex(ValueError, 'dwie_background_lifecycle_v1'):
             verifier.verify_sensing(path)
 

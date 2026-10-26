@@ -631,6 +631,34 @@ abstract final class SensingFeatureDeriver {
       'feature_version': featureVersion,
       'study_day': day.studyDay,
       'local_date': day.localDate,
+      'screen_coverage_reasons': [
+        if (day.screenEventCount == 0 &&
+            day.screenSnapshotCount == 0 &&
+            !day.screenObserved)
+          'no_screen_records',
+        if (day.screenLeftCensoredCount > 0) 'recording_started_mid_state',
+        if (day.screenUnpairedOffCount > 0) 'unpaired_screen_off',
+        if (day.screenOpenSessionCount > 0) 'session_open_at_export',
+        if (day.screenGapCount > 0) 'monitor_or_observation_gap',
+      ].join('|'),
+      'app_coverage_reasons': [
+        if (day.appPartialCoverage) 'os_history_timing_unknown',
+        if (day.appMalformedIntervalCount > 0) 'malformed_intervals',
+        if (day.appUnverifiableIntervalCount > 0) 'unverifiable_intervals',
+        if (day.appOverlappingIntervalCount > 0) 'overlapping_intervals',
+        if (day.appIntervalCount == 0 && !day.appObservedCoverage)
+          'no_observed_usage_window',
+      ].join('|'),
+      'step_coverage_reasons': [
+        if (day.stepSampleCount == 0) 'no_step_readings',
+        if (day.stepStaleSnapshotCount > 0)
+          'cached_counter_older_than_10_minutes',
+        if (day.stepGapCount > 0) 'monitor_or_observation_gap',
+        if (day.stepResetCount > 0) 'counter_reset',
+        if (day.stepUnallocatedDelta > 0) 'daily_boundary_allocation_unknown',
+        if (day.stepHourlyUnallocatedDelta > 0)
+          'hour_boundary_allocation_unknown',
+      ].join('|'),
       'screen_event_count': day.screenEventCount,
       'screen_snapshot_count': day.screenSnapshotCount,
       'screen_observed_seconds': day.screenObservedSeconds,

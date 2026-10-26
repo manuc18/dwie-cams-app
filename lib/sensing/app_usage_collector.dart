@@ -66,9 +66,7 @@ final class AppUsageCollector {
     }
     if (_cursor == null) {
       var cursor = consent;
-      for (final event in await repository.events(
-        type: EventType.collectionHealth,
-      )) {
+      for (final event in await loadStudyEvents(repository)) {
         if (event.deploymentId != enrollment.deploymentId ||
             event.payload['status'] != 'app_usage_checkpoint' ||
             event.payload['usage_provenance'] != provenance ||

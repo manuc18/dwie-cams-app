@@ -75,7 +75,7 @@ final class StudyEngine {
   Future<void> _loadRecordedEvents() async {
     _events
       ..clear()
-      ..addAll(await _repository.events());
+      ..addAll(await loadStudyEvents(_repository));
     _lastObservedOffset = _latestOffset() ?? _now().sourceOffsetMinutes;
     _initialized = true;
   }

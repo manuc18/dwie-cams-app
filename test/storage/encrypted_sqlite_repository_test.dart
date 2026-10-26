@@ -62,6 +62,47 @@ void main() {
   );
 
   test(
+    'paged history preserves all rows while control reads exclude sensing',
+    () async {
+      final events = List.generate(
+        300,
+        (i) => StudyEvent.create(
+          id: 'native:deployment-1:run:$i',
+          enrollment: enrollment,
+          type: EventType.steps,
+          sourceTime: SourceTimestamp.parse('2026-12-01T09:00:00Z'),
+          appVersion: 'test',
+          payload: {'steps_since_reboot': i},
+        ),
+      );
+      await repository.appendSensingBatch(events);
+      final setup = StudyEvent.create(
+        id: 'setup',
+        enrollment: enrollment,
+        type: EventType.setupCompleted,
+        sourceTime: SourceTimestamp.parse('2026-12-01T09:01:00Z'),
+        appVersion: 'test',
+        payload: {},
+      );
+      await repository.append(setup);
+      expect((await repository.events()).map((e) => e.id), [
+        ...events.map((e) => e.id),
+        'setup',
+      ]);
+      expect((await repository.studyEvents()).map((e) => e.id), ['setup']);
+      expect(await repository.eventIds(), {
+        ...events.map((e) => e.id),
+        'setup',
+      });
+      expect((await repository.snapshot()).recordCount, 301);
+      expect(await repository.eventCount(), 301);
+      await repository.close();
+      await repository.initialize();
+      expect((await repository.events()).length, 301);
+    },
+  );
+
+  test(
     'sensing batches roll back every insert on existing or internal duplicates',
     () async {
       await expectLater(

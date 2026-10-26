@@ -23,6 +23,18 @@ abstract interface class StudyRepository {
   Future<void> close();
 }
 
+/// Lightweight reads for task/UI state; full events remain available for export.
+abstract interface class StudyControlReader {
+  Future<List<StudyEvent>> studyEvents();
+  Future<Set<String>> eventIds();
+  Future<int> eventCount();
+}
+
+Future<List<StudyEvent>> loadStudyEvents(StudyRepository repository) =>
+    repository is StudyControlReader
+    ? (repository as StudyControlReader).studyEvents()
+    : repository.events();
+
 /// Commits sensing records and their checkpoint together, or changes nothing.
 /// Duplicate IDs, including duplicates within a batch, reject the whole batch.
 abstract interface class SensingBatchRepository {

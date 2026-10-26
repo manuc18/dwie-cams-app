@@ -126,7 +126,7 @@ final class AppController extends ChangeNotifier {
       );
       await _repository.saveEnrollment(enrollment!, protocol);
     }
-    final existingEvents = await _repository.events();
+    final existingEvents = await loadStudyEvents(_repository);
     setupComplete = existingEvents.any(
       (StudyEvent event) => event.type == EventType.setupCompleted,
     );
@@ -452,6 +452,15 @@ final class AppController extends ChangeNotifier {
         phase: phase,
       ) ??
       <int, int>{};
+
+  Future<int> repositoryRecordCount() async {
+    await _flushSensingAndDiagnostics();
+    final repo = _repository;
+    if (repo is StudyControlReader) {
+      return (repo as StudyControlReader).eventCount();
+    }
+    return (await repo.snapshot()).recordCount;
+  }
 
   Future<RepositorySnapshot> repositorySnapshot() async {
     await _flushSensingAndDiagnostics();

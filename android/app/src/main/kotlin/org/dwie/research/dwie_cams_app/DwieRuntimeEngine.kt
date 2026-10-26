@@ -10,6 +10,7 @@ object DwieRuntimeEngine {
     @Synchronized
     fun obtain(context: Context): FlutterEngine {
         engine?.let { return it }
+        DwieCrashDiagnostics.install(context)
         // FlutterEngine automatically registers GeneratedPluginRegistrant.
         val created = FlutterEngine(context.applicationContext)
         DwieStudyChannel(context.applicationContext).attach(created)

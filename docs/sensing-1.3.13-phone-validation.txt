@@ -1,0 +1,25 @@
+DWIE Study 1.3.13+19 — performance and reliability validation
+
+Install over 1.3.12 without uninstalling, clearing data or resetting the participant deployment. Back up first. The signing key and package are unchanged.
+
+Changes
+- Paged immutable event reads (128 rows per SQL response), with bulk decrypt/encrypt on worker isolates.
+- Task/UI state excludes passive sensor payloads; native replay IDs do not require decrypting the history.
+- Export derivation, ZIP compression, key derivation, encryption and verification run away from the UI isolate. No decrypted study files are written to disk by the app.
+- Cumulative step checkpoints approximately once per minute plus first reading, counter resets and explicit drain/stop flushes. This retains cumulative increments with coarser timing; sample counts across versions are not physical activity counts.
+- Coverage CSV includes screen_coverage_reasons, app_coverage_reasons and step_coverage_reasons. Existing feature states and historical raw events remain intact.
+- Optional bounded Java exception class/code-frame/time are retained on future crashes and included on next native startup. Exception messages, raw traces and participant readings are excluded from crash preferences.
+
+Required phone gate before onboarding
+1. Confirm collection is active and the persistent notification is visible.
+2. Open task/status screens and navigate normally; check perceived responsiveness.
+3. Export the existing long history twice, including sharing one export through the usual phone workflow. Verify the UI remains responsive, export completes, and no crash occurs. Note exact start/end times and any symptoms.
+4. Lock for 30–60 minutes, make 3–5 secure unlocks, walk a manually counted 100–200 steps, and export after another 1–2 minutes. Counter-checkpoint counts will be lower than individual step counts.
+5. Separately note a timed Recents swipe, wait 15 minutes including screen-off time, reopen and export. Notification disappearance or a process/run change needs investigation.
+6. Repeat overnight and a normal full day, and validate a non-Samsung phone. Do not label the APK cleared for broad onboarding solely because automated tests pass.
+
+Operational limits
+The extended 1.3.12 test exposed an Android Java crash, reportedly possibly during export. These changes remove credible performance hazards but do not establish that exact crash's cause. A corrective phone test is mandatory. Android force-stop, reboot or actual process death still requires reopening DWIE. No claim of guaranteed uninterrupted 15-day sensing is made. Daily coverage must accompany all sensing analyses.
+
+App categories
+Only broad Android metadata categories are retained. No dedicated phone-call duration, message counts or camera recording time is collected. App foreground duration differs from actual communication/media behavior. No call-log/message/camera permissions are added in this release.

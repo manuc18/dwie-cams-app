@@ -21,7 +21,7 @@ import java.util.UUID
  * No participant readings are written to plaintext files or preferences.
  * The foreground wake-lock service remains owned by the Flutter lifecycle.
  */
-class DwieSensingMonitor(context: Context) : SensorEventListener {
+class DwieSensingMonitor(context: Context, private val wallClock: () -> Long = { System.currentTimeMillis() }) : SensorEventListener {
     companion object {
         private val processInstance = UUID.randomUUID().toString()
         private var runsStarted = 0
@@ -41,6 +41,9 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
     private var counter: Long? = null
     private var counterEventMs: Long? = null
     private var listenerEpoch = 0L
+    private var stepGate = StepCheckpointGate()
+    private var counterSensorTimestamp = 0L
+    private val counterFlush = Runnable { flushCounter() }
     private var lastScreen: String? = null
     private var lastPulse = 0L
     private val counterSensor get() = sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
@@ -60,14 +63,14 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
         override fun run() {
             if (!withinWindow()) { stop(); return }
             val period = 5L * 60 * 1000
-            if (lastPulse == 0L || System.currentTimeMillis() - lastPulse >= period) sample()
-            handler.postDelayed(this, maxOf(1000L, period - (System.currentTimeMillis() - lastPulse)))
+            if (lastPulse == 0L || wallClock() - lastPulse >= period) sample()
+            handler.postDelayed(this, maxOf(1000L, period - (wallClock() - lastPulse)))
         }
     }
     private val expiry = Runnable { stop() }
 
     fun start(id: String, start: Long, end: Long) {
-        val clock = System.currentTimeMillis()
+        val clock = wallClock()
         require(id.isNotBlank() && start >= 0 && start <= clock && clock < end)
         if (active && deployment == id) {
             registerListeners()
@@ -81,11 +84,12 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
         consentStartMs = start
         deployment = id; endMs = end; active = true
         counter = null; counterEventMs = null; lastScreen = null; lastPulse = 0
+        stepGate = StepCheckpointGate()
         registerListeners()
         pulse.run()
         handler.postDelayed(expiry, end - clock)
     }
-    private fun withinWindow() = active && System.currentTimeMillis() < endMs
+    private fun withinWindow() = active && wallClock() < endMs
 
     private fun registerListeners() {
         if (!screenRegistered) {
@@ -101,6 +105,8 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
         if (!activityAllowed()) {
             if (stepRegistered) sensors.unregisterListener(this)
             stepRegistered = false; counter = null; counterEventMs = null
+            stepGate = StepCheckpointGate()
+            handler.removeCallbacks(counterFlush)
         }
         if (!stepRegistered && activityAllowed()) {
             val sensor = counterSensor
@@ -112,14 +118,15 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
             }
         }
     }
-    private fun emit(kind: String, payload: Map<String, Any>, at: Long = System.currentTimeMillis()) {
+    private fun emit(kind: String, payload: Map<String, Any>, at: Long = wallClock()) {
         if (!withinWindow()) return
         buffer?.append(kind, at, TimeZone.getDefault().getOffset(at) / 60000, payload)
     }
     private fun sample() {
         if (!withinWindow()) return
         registerListeners()
-        val clock = System.currentTimeMillis()
+        val clock = wallClock()
+        flushCounter()
         val state = if (power.isInteractive) "on" else "off"
         val gap = lastPulse == 0L || clock - lastPulse > 10L * 60 * 1000 ||
             (lastScreen != null && lastScreen != state)
@@ -135,12 +142,16 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
         }
         val lifecycle = mutableMapOf<String, Any>(
             "background_runtime_provenance" to "dwie_background_lifecycle_v1",
+            "step_collection_strategy" to "step-counter-checkpoints-v1",
             "process_instance_id" to processInstance,
             "monitor_start_reason" to runStartReason,
         )
         val removed = app.getSharedPreferences("dwie_background_lifecycle", Context.MODE_PRIVATE)
             .getLong("last_task_removed_ms", 0L)
         if (removed >= consentStartMs && removed <= clock) lifecycle["last_task_removed_ms"] = removed
+        if (lastPulse == 0L) {
+            lifecycle.putAll(DwieCrashDiagnostics.read(app, consentStartMs, clock))
+        }
         if (Build.VERSION.SDK_INT >= 30 && lastPulse == 0L) {
             try {
                 val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -164,20 +175,50 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
         if (!withinWindow() || !stepRegistered || event.sensor.type != Sensor.TYPE_STEP_COUNTER || event.values.isEmpty()) return
         val value = event.values[0].toDouble()
         if (!value.isFinite() || value < 0) return
+        // Preserve a pending pre-reset increment before replacing the counter.
+        if (counter != null && value.toLong() < counter!!) flushCounter()
         val changed = counter != value.toLong()
         counter = value.toLong()
-        counterEventMs = System.currentTimeMillis()
-        if (changed) emit("steps", mapOf(
-            "steps_since_reboot" to counter!!, "sample_kind" to "counter_event",
-            "step_listener_epoch" to listenerEpoch, "sensor_elapsed_timestamp_ns" to event.timestamp,
+        counterEventMs = wallClock()
+        counterSensorTimestamp = event.timestamp
+        if (changed) {
+            val elapsed = android.os.SystemClock.elapsedRealtime()
+            if (stepGate.take(counter!!, elapsed, false)) emitCounter()
+            else {
+                handler.removeCallbacks(counterFlush)
+                handler.postDelayed(counterFlush, stepGate.remaining(elapsed))
+            }
+        }
+    }
+    private fun emitCounter(at: Long = wallClock()) {
+        handler.removeCallbacks(counterFlush)
+        val payload = mapOf(
+            "steps_since_reboot" to counter!!, "sample_kind" to "counter_checkpoint",
+            "step_collection_strategy" to "step-counter-checkpoints-v1",
+            "step_checkpoint_interval_ms" to StepCheckpointGate.INTERVAL_MS,
+            "step_listener_epoch" to listenerEpoch, "sensor_elapsed_timestamp_ns" to counterSensorTimestamp,
             "last_counter_event_ms" to counterEventMs!!,
-        ))
+            "counter_event_age_ms" to maxOf(0L, at - counterEventMs!!),
+        )
+        // On expiry only persist an already captured, consent-bounded reading.
+        // No new sensor observation or timestamp is invented after consent ends.
+        if (active && at >= consentStartMs && at < endMs) {
+            buffer?.append("steps", at, TimeZone.getDefault().getOffset(at) / 60000, payload)
+        }
+    }
+    private fun flushCounter() {
+        if (!active || !stepRegistered || counter == null) return
+        val clock = wallClock()
+        val capturedAt = if (clock < endMs) clock else counterEventMs ?: return
+        if (capturedAt >= consentStartMs && capturedAt < endMs &&
+            stepGate.take(counter!!, android.os.SystemClock.elapsedRealtime(), true)) emitCounter(capturedAt)
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     fun read(): Map<String, Any?> {
         if (active && !withinWindow()) stop()
-        if (active && System.currentTimeMillis() - lastPulse >= 5L * 60 * 1000) sample()
+        if (active) flushCounter()
+        if (active && wallClock() - lastPulse >= 5L * 60 * 1000) sample()
         val queue = buffer ?: throw IllegalStateException("Monitor not started")
         return mapOf(
             "run_id" to queue.runId, "events" to queue.peek(512), "pending_count" to queue.size(),
@@ -190,9 +231,9 @@ class DwieSensingMonitor(context: Context) : SensorEventListener {
     }
     fun acknowledge(run: String, sequence: Long) { buffer?.acknowledge(run, sequence) }
     fun stop() {
-        if (withinWindow()) sample()
+        if (withinWindow()) sample() else flushCounter()
         active = false
-        handler.removeCallbacks(pulse); handler.removeCallbacks(expiry)
+        handler.removeCallbacks(pulse); handler.removeCallbacks(expiry); handler.removeCallbacks(counterFlush)
         if (screenRegistered) {
             try { app.unregisterReceiver(receiver) } catch (_: IllegalArgumentException) {}
         }

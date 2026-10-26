@@ -72,8 +72,8 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
   }
 
   Future<void> _loadCount() async {
-    final snapshot = await widget.controller.repositorySnapshot();
-    if (mounted) setState(() => _recordCount = snapshot.recordCount);
+    final count = await widget.controller.repositoryRecordCount();
+    if (mounted) setState(() => _recordCount = count);
   }
 
   Future<void> _loadPassphraseState() async {
@@ -136,6 +136,13 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
               icon: const Icon(Icons.lock_outline),
               label: const Text('Create encrypted export'),
             ),
+            if (_exportBusy) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+              const Text(
+                'Preparing encrypted export. A large history can take a few minutes.',
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
               _hasPassphrase == true
@@ -151,7 +158,7 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
               ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: _showResetDialog,
+              onPressed: _exportBusy ? null : _showResetDialog,
               icon: const Icon(Icons.archive_outlined),
               label: const Text('Archive and reset'),
             ),

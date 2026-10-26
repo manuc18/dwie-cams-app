@@ -16,6 +16,64 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class BackgroundLifecycleTest {
+    private fun counterEvent(value: Float): android.hardware.SensorEvent {
+        val event = ReflectionHelpers.callConstructor(android.hardware.SensorEvent::class.java,
+            ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType!!, 1))
+        event.sensor = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_STEP_COUNTER)
+        event.values[0] = value
+        return event
+    }
+
+    @Test fun pendingCounterIsRetainedBeforeResetAndAtConsentExpiry() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        var clock = System.currentTimeMillis()
+        val monitor = DwieSensingMonitor(app) { clock }
+        val now = clock
+        monitor.start("test", now - 1000, now + 1000)
+        ReflectionHelpers.setField(monitor, "stepRegistered", true)
+        monitor.onSensorChanged(counterEvent(100f))
+        monitor.onSensorChanged(counterEvent(110f))
+        monitor.onSensorChanged(counterEvent(2f))
+        monitor.onSensorChanged(counterEvent(8f))
+        clock += 2000
+        val response = monitor.read()
+        val records = (response["events"] as List<*>).map { it as Map<*, *> }
+            .filter { it["kind"] == "steps" }
+        assertEquals(listOf(100L, 110L, 2L, 8L), records.map { (it["payload"] as Map<*, *>)["steps_since_reboot"] })
+        assertTrue(records.all { (it["timestamp_ms"] as Long) < now + 1000 })
+        assertEquals(false, response["active"])
+    }
+
+    @Test fun stepCheckpointsBoundVolumeRetainLatestValueAndExposeResets() {
+        val gate = StepCheckpointGate()
+        var saved = 0
+        for (i in 0..10000) if (gate.take(i.toLong(), i * 100L, false)) saved++
+        assertTrue(saved < 20)
+        assertTrue(gate.take(10000L, 1000001L, true)) // pending final value
+        assertFalse(gate.take(10000L, 1000002L, true)) // no duplicate zero change
+        assertTrue(gate.take(2L, 1000003L, false)) // reset immediately visible
+        assertFalse(gate.take(3L, 1000004L, false))
+        assertTrue(gate.take(3L, 1060004L, false))
+    }
+
+    @Test fun crashMetadataExcludesMessagesAndDelegatesToAndroidHandler() {
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        var delegated = false
+        val previous = Thread.UncaughtExceptionHandler { _, _ -> delegated = true }
+        Thread.setDefaultUncaughtExceptionHandler(previous)
+        try {
+            val app = org.robolectric.RuntimeEnvironment.getApplication()
+            DwieCrashDiagnostics.install(app)
+            val error = IllegalStateException("PRIVATE PARTICIPANT MESSAGE")
+            error.stackTrace = arrayOf(StackTraceElement("org.dwie.research.Test", "export", "Test.kt", 42))
+            Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), error)
+            assertTrue(delegated)
+            val values = DwieCrashDiagnostics.read(app, 0L, System.currentTimeMillis())
+            assertEquals("java.lang.IllegalStateException", values["previous_java_exception_class"])
+            assertFalse(values.toString().contains("PRIVATE"))
+        } finally { Thread.setDefaultUncaughtExceptionHandler(old) }
+    }
+
     @Test fun removingTaskKeepsServiceAndWakeLockButExplicitStopReleasesIt() {
         val controller = Robolectric.buildService(IsolateHolderService::class.java).create()
         val service = controller.get()

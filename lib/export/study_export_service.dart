@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -44,6 +45,17 @@ final class StudyExportService implements StudyExporter {
   Future<String> createExport(
     RepositorySnapshot snapshot, {
     required String password,
+  }) => _exportAwayFromUi(
+    snapshot,
+    password,
+    _exportDirectory.path,
+    _randomBytes(16),
+    _randomBytes(12),
+  );
+
+  Future<String> _createExport(
+    RepositorySnapshot snapshot, {
+    required String password,
   }) async {
     final enrollment = snapshot.enrollment;
     final protocol = snapshot.protocol;
@@ -61,6 +73,7 @@ final class StudyExportService implements StudyExporter {
     }
     final manifest = <String, Object?>{
       'format_version': 1,
+      'export_pipeline': 'responsive-export-v1',
       'participant_id': enrollment.participantId,
       'deployment_id': enrollment.deploymentId,
       'protocol_version': enrollment.protocolVersion,
@@ -1153,6 +1166,18 @@ final class StudyExportService implements StudyExporter {
         'Diagnostic UUID, initial_process_monitor or explicit_restart_same_process, UTC epoch milliseconds, Android numeric process-exit reason; optional OS diagnostics do not establish uninterrupted collection',
       ],
       <String>[
+        'tables/sensing_coverage.csv',
+        'screen_coverage_reasons; app_coverage_reasons; step_coverage_reasons',
+        'Pipe-separated reasons for conservative coverage states; empty means no listed reason',
+        'session_open_at_export is a censored current session; monitor_or_observation_gap indicates uncertain continuity; cached_counter_older_than_10_minutes does not distinguish inactivity from delayed callbacks; allocation_unknown withholds uncertain step timing',
+      ],
+      <String>[
+        'events/sensing.ndjson',
+        'sample_kind=counter_checkpoint; step_collection_strategy=step-counter-checkpoints-v1',
+        'Cumulative counter checkpoints about once per minute, plus first/reset and explicit drain/stop flushes; all hardware increments remain in the cumulative value',
+        'Not individual step timestamps; last_counter_event_ms and counter_event_age_ms expose the underlying callback age; do not compare raw sample counts across versions',
+      ],
+      <String>[
         'tables/sensing_daily.csv',
         'feature_version',
         'Version of the deterministic sensing feature algorithm',
@@ -1372,3 +1397,18 @@ final class _EmaAnswer {
   final int score;
   final String anchor;
 }
+
+// CPU-heavy derivation, ZIP compression, KDF and verification stay off the UI
+// isolate. Only encrypted bytes are ever written to disk.
+Future<String> _exportAwayFromUi(
+  RepositorySnapshot snapshot,
+  String password,
+  String directory,
+  List<int> salt,
+  List<int> nonce,
+) => Isolate.run(
+  () => StudyExportService(
+    exportDirectory: Directory(directory),
+    randomBytes: (count) => count == 16 ? salt : nonce,
+  )._createExport(snapshot, password: password),
+);

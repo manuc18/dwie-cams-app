@@ -150,6 +150,10 @@ void main() {
     expect(coverage['screen_unpaired_off_count'], 1);
     expect(coverage['screen_open_session_count'], 1);
     expect(coverage['screen_coverage_state'], 'partial');
+    expect(
+      coverage['screen_coverage_reasons'],
+      contains('session_open_at_export'),
+    );
   });
 
   test('deduplicates broad category intervals and reports classification', () {

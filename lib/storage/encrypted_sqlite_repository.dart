@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as path;
@@ -13,7 +14,11 @@ import 'study_repository.dart';
 import 'reset_file_lease.dart';
 
 final class EncryptedSqliteRepository
-    implements StudyRepository, StatusOutbox, SensingBatchRepository {
+    implements
+        StudyRepository,
+        StatusOutbox,
+        SensingBatchRepository,
+        StudyControlReader {
   EncryptedSqliteRepository({
     required DatabaseFactory databaseFactory,
     required this.databasePath,
@@ -126,7 +131,14 @@ final class EncryptedSqliteRepository
         "X'${bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join()}'";
     for (final event in events) {
       if (!ids.add(event.id)) throw DuplicateEventException(event.id);
-      final sealed = await _seal(event.toJson());
+    }
+    final sealedEvents = await _sealEventsAwayFromUi(
+      events,
+      await _databaseKey.extractBytes(),
+    );
+    for (var index = 0; index < events.length; index++) {
+      final event = events[index];
+      final sealed = sealedEvents[index];
       values.add(
         '(CAST(${blob(utf8.encode(event.id))} AS TEXT),'
         '${blob(_bytes(sealed['nonce']))},'
@@ -158,15 +170,65 @@ final class EncryptedSqliteRepository
   }
 
   @override
-  Future<List<StudyEvent>> events({EventType? type}) async {
-    final rows = await _db.query('events', orderBy: 'rowid ASC');
+  Future<List<StudyEvent>> events({EventType? type}) => _readEvents(type: type);
+
+  @override
+  Future<List<StudyEvent>> studyEvents() => _readEvents(studyOnly: true);
+
+  @override
+  Future<int> eventCount() async =>
+      (await _db.rawQuery(
+            'SELECT COUNT(*) AS total FROM events',
+          )).single['total']!
+          as int;
+
+  @override
+  Future<Set<String>> eventIds() async => (await _db.query(
+    'events',
+    columns: ['event_id'],
+  )).map((row) => row['event_id']! as String).toSet();
+
+  Future<List<StudyEvent>> _readEvents({
+    EventType? type,
+    bool studyOnly = false,
+  }) async {
+    // Events are immutable. Fix the high-water mark, then page rather than send
+    // the entire study through Android's cursor/platform codec in one response.
+    final ceiling =
+        (await _db.rawQuery(
+              'SELECT MAX(rowid) AS last FROM events',
+            )).single['last']
+            as int? ??
+        0;
+    final key = await _databaseKey.extractBytes();
     final result = <StudyEvent>[];
-    for (final row in rows) {
-      final json = await _open(row);
-      final event = StudyEvent.fromJson(json);
-      if (type == null || event.type == type) {
-        result.add(event);
-      }
+    var after = 0;
+    while (after < ceiling) {
+      final rows = await _db.query(
+        'events',
+        columns: [
+          'rowid AS position',
+          'event_id',
+          'nonce',
+          'ciphertext',
+          'mac',
+        ],
+        where:
+            "rowid > ? AND rowid <= ?${studyOnly ? " AND event_id NOT LIKE 'native:%' AND event_id NOT LIKE 'usage:%'" : ''}",
+        whereArgs: [after, ceiling],
+        orderBy: 'rowid ASC',
+        limit: 128,
+      );
+      if (rows.isEmpty) break;
+      after = rows.last['position']! as int;
+      final decoded = await _decodeEventsAwayFromUi(rows, key);
+      result.addAll(
+        decoded.where(
+          (event) =>
+              (type == null || event.type == type) &&
+              (!studyOnly || !_passiveTypes.contains(event.type)),
+        ),
+      );
     }
     return List<StudyEvent>.unmodifiable(result);
   }
@@ -279,6 +341,7 @@ final class EncryptedSqliteRepository
           FROM metadata
         UNION ALL
         SELECT 'event', event_id, nonce, ciphertext, mac, rowid FROM events
+          WHERE event_id NOT LIKE 'native:%' AND event_id NOT LIKE 'usage:%'
         UNION ALL
         SELECT 'status', deployment_id, nonce, ciphertext, mac, 0
           FROM status_outbox WHERE deployment_id = ?
@@ -307,10 +370,11 @@ final class EncryptedSqliteRepository
       }
       final enrollmentJson = values['enrollment'];
       final protocolJson = values['protocol'];
-      final events = <StudyEvent>[];
-      for (final row in rows.where((row) => row['section'] == 'event')) {
-        events.add(StudyEvent.fromJson(await _open(row)));
-      }
+      // Status uses task/control records, never passive sensor payloads.
+      final events = (await _decodeEventsAwayFromUi(
+        rows.where((row) => row['section'] == 'event').toList(),
+        await _databaseKey.extractBytes(),
+      )).where((event) => !_passiveTypes.contains(event.type)).toList();
       final snapshot = RepositorySnapshot(
         enrollment: enrollmentJson == null
             ? null
@@ -534,3 +598,60 @@ final class EncryptedSqliteRepository
   static String _defaultTimestampToken() =>
       DateTime.now().toUtc().toIso8601String().replaceAll(RegExp('[-:.]'), '');
 }
+
+const _passiveTypes = {
+  EventType.screen,
+  EventType.steps,
+  EventType.appUsage,
+  EventType.battery,
+  EventType.connectivity,
+};
+
+// Top-level closures capture only transferable values, never the SQL connection.
+Future<List<StudyEvent>> _decodeEventsAwayFromUi(
+  List<Map<String, Object?>> rows,
+  List<int> keyBytes,
+) => Isolate.run(() async {
+  final cipher = AesGcm.with256bits();
+  final key = SecretKey(keyBytes);
+  final events = <StudyEvent>[];
+  for (final row in rows) {
+    final clear = await cipher.decrypt(
+      SecretBox(
+        (row['ciphertext']! as List<int>),
+        nonce: row['nonce']! as List<int>,
+        mac: Mac(row['mac']! as List<int>),
+      ),
+      secretKey: key,
+    );
+    events.add(
+      StudyEvent.fromJson(
+        (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>(),
+      ),
+    );
+  }
+  return events;
+});
+
+Future<List<Map<String, Object?>>> _sealEventsAwayFromUi(
+  List<StudyEvent> events,
+  List<int> keyBytes,
+) => Isolate.run(() async {
+  final cipher = AesGcm.with256bits();
+  final key = SecretKey(keyBytes);
+  final sealed = <Map<String, Object?>>[];
+  for (final event in events) {
+    final nonce = cipher.newNonce();
+    final box = await cipher.encrypt(
+      utf8.encode(EncryptedSqliteRepository._canonicalJson(event.toJson())),
+      secretKey: key,
+      nonce: nonce,
+    );
+    sealed.add({
+      'nonce': box.nonce,
+      'ciphertext': box.cipherText,
+      'mac': box.mac.bytes,
+    });
+  }
+  return sealed;
+});
