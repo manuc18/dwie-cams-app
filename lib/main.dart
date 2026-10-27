@@ -26,7 +26,19 @@ import 'sync/final_archive_outbox.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(AppBootstrap(loader: buildAppRuntime));
+  // Restore independently of rendered frames: boot has no Activity/surface.
+  Future<AppRuntime>? runtime;
+  Future<AppRuntime> load() => runtime ??= buildAppRuntime().catchError((
+    Object error,
+    StackTrace stack,
+  ) {
+    runtime = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+  final startup = load();
+  // UI handles errors; the headless service has a startup deadline.
+  startup.ignore();
+  runApp(AppBootstrap(loader: load));
 }
 
 Future<AppRuntime> buildAppRuntime() async {

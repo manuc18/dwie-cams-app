@@ -45,8 +45,17 @@
             tools:node="remove" />
         <service
             android:name="de.julianassmann.flutter_background.IsolateHolderService"
-            android:exported="false"
-            android:foregroundServiceType="health" />
+            tools:node="remove" />
+        <meta-data android:name="de.julianassmann.flutter_background.serviceClass"
+            android:value="org.dwie.research.dwie_cams_app.DwieRecoveryService" />
+        <service android:name=".DwieRecoveryService" android:exported="false"
+            android:stopWithTask="false" android:foregroundServiceType="health" />
+        <receiver android:name=".DwieRecoveryReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false" />

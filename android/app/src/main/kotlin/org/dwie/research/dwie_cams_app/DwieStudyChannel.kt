@@ -17,6 +17,7 @@ class DwieStudyChannel(context: Context) {
     companion object {
         // Holds only app; no Activity/engine reference survives.
         private var sensingMonitor: DwieSensingMonitor? = null
+        fun collectorIsActive() = sensingMonitor?.isCollecting() == true
     }
     private val channelName = "org.dwie.research/study"
 
@@ -33,6 +34,8 @@ class DwieStudyChannel(context: Context) {
                                     val args = requireNotNull(values)
                                     monitor.start(args["deployment_id"] as String,
                                         (args["start_ms"] as Number).toLong(), (args["end_ms"] as Number).toLong())
+                                    DwieRecoveryState.arm(app,
+                                        (args["start_ms"] as Number).toLong(), (args["end_ms"] as Number).toLong())
                                     result.success(null)
                                 }
                                 "readSensingMonitor" -> result.success(monitor.read())
@@ -41,7 +44,7 @@ class DwieStudyChannel(context: Context) {
                                     monitor.acknowledge(args["run_id"] as String, (args["sequence"] as Number).toLong())
                                     result.success(null)
                                 }
-                                else -> { monitor.stop(); result.success(null) }
+                                else -> { DwieRecoveryState.disarm(app); monitor.stop(); result.success(null) }
                             }
                         } catch (_: Exception) {
                             result.error("native_sensing_failed", "Native sensing monitor could not complete the request.", null)

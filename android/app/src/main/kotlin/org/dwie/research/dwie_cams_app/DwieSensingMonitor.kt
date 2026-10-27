@@ -89,6 +89,7 @@ class DwieSensingMonitor(context: Context, private val wallClock: () -> Long = {
         pulse.run()
         handler.postDelayed(expiry, end - clock)
     }
+    fun isCollecting() = withinWindow()
     private fun withinWindow() = active && wallClock() < endMs
 
     private fun registerListeners() {
@@ -143,6 +144,7 @@ class DwieSensingMonitor(context: Context, private val wallClock: () -> Long = {
         val lifecycle = mutableMapOf<String, Any>(
             "background_runtime_provenance" to "dwie_background_lifecycle_v1",
             "step_collection_strategy" to "step-counter-checkpoints-v1",
+            "recovery_provenance" to "dwie_recovery_v1",
             "process_instance_id" to processInstance,
             "monitor_start_reason" to runStartReason,
         )
@@ -151,6 +153,12 @@ class DwieSensingMonitor(context: Context, private val wallClock: () -> Long = {
         if (removed >= consentStartMs && removed <= clock) lifecycle["last_task_removed_ms"] = removed
         if (lastPulse == 0L) {
             lifecycle.putAll(DwieCrashDiagnostics.read(app, consentStartMs, clock))
+            val recovery = app.getSharedPreferences("dwie_recovery_v1", Context.MODE_PRIVATE)
+            val recoveredAt = recovery.getLong("last_recovery_ms", 0L)
+            if (recoveredAt >= consentStartMs && recoveredAt <= clock) {
+                lifecycle["last_recovery_ms"] = recoveredAt
+                lifecycle["last_recovery_reason"] = recovery.getString("last_recovery_reason", "unknown") ?: "unknown"
+            }
         }
         if (Build.VERSION.SDK_INT >= 30 && lastPulse == 0L) {
             try {

@@ -157,7 +157,7 @@ class FlutterBackgroundPlugin: FlutterPlugin, MethodCallHandler, ActivityAware {
         } else if (shouldRequestBatteryOptimizationsOff && !permissionHandler!!.isIgnoringBatteryOptimizations()) {
           result.error("PermissionError", "The battery optimizations are not turned off.", "")
         } else {
-          val intent = Intent(context, IsolateHolderService::class.java)
+          val intent = serviceIntent()
           intent.action = IsolateHolderService.ACTION_START
           if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             context!!.startForegroundService(intent)
@@ -170,13 +170,22 @@ class FlutterBackgroundPlugin: FlutterPlugin, MethodCallHandler, ActivityAware {
       "disableBackgroundExecution" -> {
         // stopService is safe when already stopped and cannot create a fresh
         // foreground service merely to deliver a shutdown action.
-        context!!.stopService(Intent(context, IsolateHolderService::class.java))
+        context!!.stopService(serviceIntent())
         result.success(true)
       }
       else -> {
         result.notImplemented()
       }
     }
+  }
+
+  // Host-supplied lifecycle-aware subclass; default plugin behavior is unchanged.
+  private fun serviceIntent(): Intent {
+    val app = requireNotNull(context)
+    val info = app.packageManager.getApplicationInfo(app.packageName, android.content.pm.PackageManager.GET_META_DATA)
+    val name = info.metaData?.getString("de.julianassmann.flutter_background.serviceClass")
+    return if (name == null) Intent(app, IsolateHolderService::class.java)
+      else Intent().setClassName(app, name)
   }
 
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
