@@ -131,7 +131,7 @@ void main() {
     expect(find.text('1 Dec 2026'), findsOneWidget);
     expect(find.text('8 Dec 2026'), findsOneWidget);
     expect(find.text('15 Dec 2026'), findsOneWidget);
-    expect(find.text('Protocol 1.4'), findsOneWidget);
+    expect(find.text('Protocol 1.5'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start setup'));
     await tester.pumpAndSettle();

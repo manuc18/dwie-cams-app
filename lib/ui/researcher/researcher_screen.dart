@@ -113,7 +113,12 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
                   ),
                   ListTile(
                     title: const Text('Protocol'),
-                    subtitle: Text(enrollment.protocolVersion),
+                    subtitle: Text(
+                      widget.controller.effectiveProtocolVersion ==
+                              enrollment.protocolVersion
+                          ? enrollment.protocolVersion
+                          : '${widget.controller.effectiveProtocolVersion} (original enrollment ${enrollment.protocolVersion})',
+                    ),
                   ),
                   ListTile(
                     title: const Text('Study window'),
@@ -128,6 +133,17 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
                 ],
               ),
             ),
+            if (widget.controller.canUpgradeLabProtocol) ...<Widget>[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _showLabProtocolUpgradeDialog,
+                icon: const Icon(Icons.science_outlined),
+                label: const Text('Add new lab-day sequence (protocol 1.5)'),
+              ),
+              const Text(
+                'For an existing protocol 1.4 enrollment only. Available until the lab session starts; study dates, records, and remote pairing remain unchanged.',
+              ),
+            ],
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: _exportBusy || _hasPassphrase == null
@@ -421,6 +437,108 @@ final class _ResearcherScreenState extends State<ResearcherScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showLabProtocolUpgradeDialog() async {
+    final participant = widget.controller.enrollment!.participantId;
+    final typedId = TextEditingController();
+    final pin = TextEditingController();
+    String? error;
+    var busy = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setDialogState) => AlertDialog(
+          title: const Text('Add the new lab-day sequence?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text('Participant $participant'),
+                const SizedBox(height: 8),
+                const Text(
+                  'The new order is PSS-10 → first experiment → post-task rating → VAS-F before second experiment → second experiment → VAS-F after. This one-time change preserves study dates, records, and remote pairing. It cannot be applied after the lab session starts.',
+                ),
+                TextField(
+                  key: const Key('lab-upgrade-participant-id'),
+                  controller: typedId,
+                  decoration: const InputDecoration(
+                    labelText: 'Type participant ID',
+                  ),
+                ),
+                TextField(
+                  key: const Key('lab-upgrade-pin'),
+                  controller: pin,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Researcher PIN',
+                  ),
+                ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (typedId.text != participant) {
+                        setDialogState(
+                          () => error = 'Participant ID does not match',
+                        );
+                        return;
+                      }
+                      setDialogState(() => busy = true);
+                      try {
+                        if (!await widget.authenticator.authenticate(
+                          pin.text,
+                        )) {
+                          setDialogState(() {
+                            busy = false;
+                            error = 'Incorrect PIN';
+                          });
+                          return;
+                        }
+                        await widget.controller.upgradeLabProtocol();
+                        if (!mounted || !dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+                        setState(() {});
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'New lab-day sequence enabled; study data and pairing preserved.',
+                            ),
+                          ),
+                        );
+                      } on Object {
+                        setDialogState(() {
+                          busy = false;
+                          error =
+                              'Upgrade could not be completed. Check that lab day has not started.';
+                        });
+                      }
+                    },
+              child: const Text('Enable protocol 1.5 lab sequence'),
+            ),
+          ],
+        ),
+      ),
+    );
+    typedId.dispose();
+    pin.dispose();
   }
 
   Future<void> _showResetDialog() async {

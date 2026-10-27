@@ -1,5 +1,6 @@
 import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/lab_assessment.dart';
+import 'package:dwie_cams_app/study/post_task_rating_instrument.dart';
 import 'package:dwie_cams_app/study/pss10_instrument.dart';
 import 'package:dwie_cams_app/study/study_engine.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
@@ -127,6 +128,91 @@ void main() {
       );
     },
   );
+
+  test('protocol 1.5 requires first experiment and post-task rating', () async {
+    enrollment = Enrollment(
+      participantId: enrollment.participantId,
+      labDate: enrollment.labDate,
+      protocolVersion: '1.5',
+      deploymentId: enrollment.deploymentId,
+      enrolledAt: enrollment.enrolledAt,
+    );
+    await repository.saveEnrollment(
+      enrollment,
+      const StudyProtocolConfig.phase1(),
+    );
+    var engine = await build('2026-12-08T09:00:00+05:30');
+    await engine.startLabSession();
+    await engine.submitLabPss10(_pss());
+    expect(engine.labAssessment.stage, LabWorkflowStage.firstExperiment);
+    await expectLater(
+      engine.submitLabVasF(_vas(LabAssessmentPhase.preExperiment)),
+      throwsStateError,
+    );
+    await engine.endFirstLabExperiment();
+    expect(engine.labAssessment.stage, LabWorkflowStage.postTaskRating);
+    engine = await build('2026-12-08T10:00:00+05:30');
+    expect(engine.labAssessment.stage, LabWorkflowStage.postTaskRating);
+    await engine.submitLabPostTaskRating(_postTask());
+    expect(engine.labAssessment.stage, LabWorkflowStage.preVasF);
+    await engine.submitLabVasF(_vas(LabAssessmentPhase.preExperiment));
+    expect(engine.labAssessment.stage, LabWorkflowStage.experiment);
+    await engine.endLabExperiment();
+    await engine.submitLabVasF(_vas(LabAssessmentPhase.postExperiment));
+    expect(engine.labAssessment.stage, LabWorkflowStage.complete);
+    expect(
+      await repository.events(type: EventType.postTaskRatingSubmitted),
+      hasLength(1),
+    );
+  });
+
+  test('protocol 1.4 upgrade is durable and blocked after lab start', () async {
+    enrollment = Enrollment(
+      participantId: enrollment.participantId,
+      labDate: enrollment.labDate,
+      protocolVersion: '1.4',
+      deploymentId: enrollment.deploymentId,
+      enrolledAt: enrollment.enrolledAt,
+    );
+    await repository.saveEnrollment(
+      enrollment,
+      const StudyProtocolConfig.phase1(),
+    );
+    var engine = await build('2026-12-07T09:00:00+05:30');
+    expect(engine.canUpgradeLabProtocol, isTrue);
+    await engine.upgradeLabProtocol();
+    expect(engine.effectiveProtocolVersion, '1.5');
+    engine = await build('2026-12-08T09:00:00+05:30');
+    expect(engine.effectiveProtocolVersion, '1.5');
+    expect(engine.canUpgradeLabProtocol, isFalse);
+    await engine.startLabSession();
+    await engine.submitLabPss10(_pss());
+    expect(engine.labAssessment.stage, LabWorkflowStage.firstExperiment);
+    await expectLater(engine.upgradeLabProtocol(), throwsStateError);
+    expect(
+      await repository.events(type: EventType.labProtocolUpgraded),
+      hasLength(1),
+    );
+  });
+
+  test('started protocol 1.4 lab keeps its original order', () async {
+    enrollment = Enrollment(
+      participantId: enrollment.participantId,
+      labDate: enrollment.labDate,
+      protocolVersion: '1.4',
+      deploymentId: enrollment.deploymentId,
+      enrolledAt: enrollment.enrolledAt,
+    );
+    await repository.saveEnrollment(
+      enrollment,
+      const StudyProtocolConfig.phase1(),
+    );
+    final engine = await build('2026-12-08T09:00:00+05:30');
+    await engine.startLabSession();
+    expect(engine.canUpgradeLabProtocol, isFalse);
+    await engine.submitLabPss10(_pss());
+    expect(engine.labAssessment.stage, LabWorkflowStage.preVasF);
+  });
 }
 
 Pss10Response _pss() =>
@@ -136,3 +222,7 @@ VasFResponse _vas(LabAssessmentPhase phase) => VasFResponse(
   phase: phase,
   responses: <int, int>{for (var item = 1; item <= 18; item++) item: 50},
 );
+
+PostTaskRatingResponse _postTask() => PostTaskRatingResponse(<int, int>{
+  for (var item = 1; item <= 5; item++) item: 2,
+});

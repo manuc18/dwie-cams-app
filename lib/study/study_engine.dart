@@ -5,6 +5,7 @@ import 'ema_instrument.dart';
 import 'ema_window_identity.dart';
 import 'lab_assessment.dart';
 import 'pss10_instrument.dart';
+import 'post_task_rating_instrument.dart';
 import 'study_models.dart';
 import 'study_schedule.dart';
 import 'task_schedule.dart';
@@ -50,7 +51,41 @@ final class StudyEngine {
 
   LabAssessmentState get labAssessment {
     _assertInitialized();
-    return LabAssessmentState.fromEvents(_events, labSessionId: _labSessionId);
+    return LabAssessmentState.fromEvents(
+      _events,
+      labSessionId: _labSessionId,
+      hasFirstExperiment: StudySchema.hasFirstLabExperiment(
+        effectiveProtocolVersion,
+      ),
+    );
+  }
+
+  String get effectiveProtocolVersion =>
+      StudySchema.hasFirstLabExperiment(enrollment.protocolVersion) ||
+          _events.any((event) => event.type == EventType.labProtocolUpgraded)
+      ? StudySchema.protocolVersion
+      : enrollment.protocolVersion;
+
+  bool get canUpgradeLabProtocol {
+    _assertInitialized();
+    return enrollment.protocolVersion == '1.4' &&
+        effectiveProtocolVersion == '1.4' &&
+        labAssessment.stage == LabWorkflowStage.locked &&
+        !schedule.labDate.isBefore(_now().localCalendarDate);
+  }
+
+  Future<void> upgradeLabProtocol() async {
+    _assertInitialized();
+    if (!canUpgradeLabProtocol) throw InvalidLabTransitionException();
+    await _append(
+      EventType.labProtocolUpgraded,
+      _now(),
+      const <String, Object?>{
+        'from_protocol_version': '1.4',
+        'to_protocol_version': '1.5',
+        'reason': 'first_lab_experiment_and_post_task_rating',
+      },
+    );
   }
 
   Future<void> initialize() async {
@@ -377,6 +412,36 @@ final class StudyEngine {
     );
   }
 
+  Future<void> endFirstLabExperiment() async {
+    _assertInitialized();
+    final timestamp = _now();
+    if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
+        labAssessment.stage != LabWorkflowStage.firstExperiment) {
+      throw InvalidLabTransitionException();
+    }
+    await _append(
+      EventType.labFirstExperimentEnded,
+      timestamp,
+      const <String, Object?>{},
+      labSessionId: _labSessionId,
+    );
+  }
+
+  Future<void> submitLabPostTaskRating(PostTaskRatingResponse response) async {
+    _assertInitialized();
+    final timestamp = _now();
+    if (schedule.phaseAt(timestamp.localCalendarDate) != StudyPhase.lab ||
+        labAssessment.stage != LabWorkflowStage.postTaskRating) {
+      throw InvalidLabTransitionException();
+    }
+    await _append(
+      EventType.postTaskRatingSubmitted,
+      timestamp,
+      response.toJson(),
+      labSessionId: _labSessionId,
+    );
+  }
+
   Future<void> submitLabVasF(VasFResponse response) async {
     _assertInitialized();
     final timestamp = _now();
@@ -475,6 +540,8 @@ final class StudyEngine {
       final sameSubmission =
           (instrument == Pss10Instrument.instrumentVersion &&
               event.type == EventType.pss10Submitted) ||
+          (instrument == PostTaskRatingInstrument.instrumentVersion &&
+              event.type == EventType.postTaskRatingSubmitted) ||
           (instrument == VasFInstrument.instrumentVersion &&
               event.type == EventType.vasFSubmitted &&
               event.payload['assessment_phase'] == phase.name);
@@ -527,9 +594,19 @@ final class StudyEngine {
     Map<String, Object?> payload, {
     String? labSessionId,
   }) async {
+    final effectiveEnrollment =
+        effectiveProtocolVersion == enrollment.protocolVersion
+        ? enrollment
+        : Enrollment(
+            participantId: enrollment.participantId,
+            labDate: enrollment.labDate,
+            protocolVersion: effectiveProtocolVersion,
+            deploymentId: enrollment.deploymentId,
+            enrolledAt: enrollment.enrolledAt,
+          );
     final event = StudyEvent.create(
       id: _newId(),
-      enrollment: enrollment,
+      enrollment: effectiveEnrollment,
       type: type,
       sourceTime: timestamp,
       appVersion: appVersion,

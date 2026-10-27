@@ -39,6 +39,11 @@ StatusV1 projectStatus(
             event.deploymentId == enrollment.deploymentId,
       )
       .toList();
+  final effectiveProtocolVersion =
+      StudySchema.hasFirstLabExperiment(enrollment.protocolVersion) ||
+          events.any((event) => event.type == EventType.labProtocolUpgraded)
+      ? StudySchema.protocolVersion
+      : enrollment.protocolVersion;
   final tasks = <StatusTask>[];
   for (var day = 1; day <= 15; day++) {
     // Calendar construction preserves wall-clock windows across DST boundaries.
@@ -90,6 +95,8 @@ StatusV1 projectStatus(
     if (day == 8) {
       for (final kind in [
         StatusTaskKind.pss10Pre,
+        if (StudySchema.hasFirstLabExperiment(effectiveProtocolVersion))
+          StatusTaskKind.postTaskRating,
         StatusTaskKind.vasFPre,
         StatusTaskKind.vasFPost,
         StatusTaskKind.labSession,
@@ -100,6 +107,8 @@ StatusV1 projectStatus(
               switch (kind) {
                 StatusTaskKind.pss10Pre =>
                   event.type == EventType.pss10Submitted,
+                StatusTaskKind.postTaskRating =>
+                  event.type == EventType.postTaskRatingSubmitted,
                 StatusTaskKind.vasFPre =>
                   event.type == EventType.vasFSubmitted &&
                       event.payload['assessment_phase'] == 'preExperiment',
@@ -131,7 +140,7 @@ StatusV1 projectStatus(
   return StatusV1(
     participantId: enrollment.participantId,
     deploymentId: enrollment.deploymentId,
-    protocolVersion: enrollment.protocolVersion,
+    protocolVersion: effectiveProtocolVersion,
     appVersion: appVersion,
     revision: revision,
     sourceAt: now,

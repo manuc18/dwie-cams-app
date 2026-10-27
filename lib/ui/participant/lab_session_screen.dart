@@ -5,6 +5,7 @@ import '../../storage/researcher_authenticator.dart';
 import '../../study/lab_assessment.dart';
 import 'lab_gate_screen.dart';
 import 'pss10_screen.dart';
+import 'post_task_rating_screen.dart';
 import 'vas_f_screen.dart';
 
 final class LabSessionScreen extends StatefulWidget {
@@ -48,6 +49,8 @@ final class _LabSessionScreenState extends State<LabSessionScreen>
     final stage = widget.controller.labAssessment!.stage;
     if (stage == LabWorkflowStage.locked) {
       await widget.controller.startLabSession();
+    } else if (stage == LabWorkflowStage.firstExperiment) {
+      await widget.controller.endFirstLabExperiment();
     } else if (stage == LabWorkflowStage.experiment) {
       await widget.controller.endLabExperiment();
     }
@@ -58,7 +61,8 @@ final class _LabSessionScreenState extends State<LabSessionScreen>
     if (!mounted) return;
     final stage = widget.controller.labAssessment!.stage;
     setState(() {
-      if (stage == LabWorkflowStage.experiment ||
+      if (stage == LabWorkflowStage.firstExperiment ||
+          stage == LabWorkflowStage.experiment ||
           stage == LabWorkflowStage.complete) {
         _authorized = false;
       }
@@ -76,8 +80,10 @@ final class _LabSessionScreenState extends State<LabSessionScreen>
         appBar: AppBar(title: const Text('Laboratory session')),
         body: LabGateScreen(
           authenticator: widget.authenticator,
-          message: stage == LabWorkflowStage.experiment
-              ? 'The experiment is in progress. Ask the researcher to unlock the post-experiment assessment when it ends.'
+          message: stage == LabWorkflowStage.firstExperiment
+              ? 'The first experiment is in progress. Ask the researcher to unlock the post-task rating when it ends.'
+              : stage == LabWorkflowStage.experiment
+              ? 'The second experiment is in progress. Ask the researcher to unlock VAS-F after it ends.'
               : 'Ask the researcher to unlock the supervised assessment.',
           onAuthorized: _authorize,
         ),
@@ -85,6 +91,10 @@ final class _LabSessionScreenState extends State<LabSessionScreen>
     }
     return switch (stage) {
       LabWorkflowStage.prePss10 => Pss10Screen(
+        controller: widget.controller,
+        onComplete: _advanced,
+      ),
+      LabWorkflowStage.postTaskRating => PostTaskRatingScreen(
         controller: widget.controller,
         onComplete: _advanced,
       ),
@@ -98,6 +108,7 @@ final class _LabSessionScreenState extends State<LabSessionScreen>
         phase: LabAssessmentPhase.postExperiment,
         onComplete: _advanced,
       ),
+      LabWorkflowStage.firstExperiment ||
       LabWorkflowStage.experiment => Scaffold(
         appBar: AppBar(title: const Text('Laboratory session')),
         body: const Center(child: Text('Experiment in progress')),

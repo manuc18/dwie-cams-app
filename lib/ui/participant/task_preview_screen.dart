@@ -7,6 +7,7 @@ import 'cbi_s_screen.dart';
 import 'ema_screen.dart';
 import 'flanker_screen.dart';
 import 'pss10_screen.dart';
+import 'post_task_rating_screen.dart';
 import 'pvt_screen.dart';
 import 'vas_f_screen.dart';
 
@@ -105,6 +106,15 @@ final class TaskPreviewScreen extends StatelessWidget {
             onTap: () => _open(
               context,
               Pss10Screen(controller: controller, previewMode: true),
+            ),
+          ),
+          _TaskTile(
+            title: 'Lab day post-task rating',
+            subtitle: 'Five ratings after the first lab experiment',
+            icon: Icons.rate_review_outlined,
+            onTap: () => _open(
+              context,
+              PostTaskRatingScreen(controller: controller, previewMode: true),
             ),
           ),
           _TaskTile(

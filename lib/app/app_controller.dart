@@ -6,6 +6,7 @@ import '../notifications/ema_notification_service.dart';
 import '../study/cbi_s_instrument.dart';
 import '../study/lab_assessment.dart';
 import '../study/pss10_instrument.dart';
+import '../study/post_task_rating_instrument.dart';
 import '../sensing/sensing_service.dart';
 import '../storage/study_repository.dart';
 import '../study/study_engine.dart';
@@ -424,8 +425,22 @@ final class AppController extends ChangeNotifier {
 
   LabAssessmentState? get labAssessment => engine?.labAssessment;
 
+  bool get canUpgradeLabProtocol => engine?.canUpgradeLabProtocol ?? false;
+
+  String get effectiveProtocolVersion =>
+      engine?.effectiveProtocolVersion ?? enrollment!.protocolVersion;
+
+  Future<void> upgradeLabProtocol() async =>
+      _runBusy(() async => engine?.upgradeLabProtocol());
+
   Future<void> submitLabPss10(Pss10Response response) async =>
       _runBusy(() async => engine?.submitLabPss10(response));
+
+  Future<void> endFirstLabExperiment() async =>
+      _runBusy(() async => engine?.endFirstLabExperiment());
+
+  Future<void> submitLabPostTaskRating(PostTaskRatingResponse response) async =>
+      _runBusy(() async => engine?.submitLabPostTaskRating(response));
 
   Future<void> submitLabVasF(VasFResponse response) async =>
       _runBusy(() async => engine?.submitLabVasF(response));

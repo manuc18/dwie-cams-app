@@ -6,7 +6,15 @@ enum EmaPeriod { morning, evening }
 
 abstract final class StudySchema {
   static const currentVersion = 4;
-  static const protocolVersion = '1.4';
+  static const protocolVersion = '1.5';
+
+  static bool hasFirstLabExperiment(String version) {
+    final parts = RegExp(r'^(\d+)\.(\d+)$').firstMatch(version);
+    if (parts == null) return false;
+    final major = int.parse(parts.group(1)!);
+    final minor = int.parse(parts.group(2)!);
+    return major > 1 || (major == 1 && minor >= 5);
+  }
 }
 
 final class Enrollment {
@@ -283,8 +291,11 @@ enum EventType {
   flankerCompleted,
   cbiSSubmitted,
   labStarted,
+  labProtocolUpgraded,
   labQuestionnaireDraftSaved,
   pss10Submitted,
+  labFirstExperimentEnded,
+  postTaskRatingSubmitted,
   vasFSubmitted,
   labExperimentStarted,
   labExperimentEnded,
