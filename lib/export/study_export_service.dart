@@ -13,6 +13,7 @@ import '../storage/study_repository.dart';
 import '../study/ema_instrument.dart';
 import '../study/ema_window_identity.dart';
 import '../study/pss10_instrument.dart';
+import '../study/post_task_rating_instrument.dart';
 import '../study/study_models.dart';
 import '../study/vas_f_instrument.dart';
 
@@ -77,6 +78,12 @@ final class StudyExportService implements StudyExporter {
       'participant_id': enrollment.participantId,
       'deployment_id': enrollment.deploymentId,
       'protocol_version': enrollment.protocolVersion,
+      'effective_protocol_version':
+          snapshot.events.any(
+            (event) => event.type == EventType.labProtocolUpgraded,
+          )
+          ? StudySchema.protocolVersion
+          : enrollment.protocolVersion,
       'schema_version': StudySchema.currentVersion,
       'schema_versions':
           (snapshot.events
@@ -329,6 +336,9 @@ final class StudyExportService implements StudyExporter {
     files['tables/pss10_scores.csv'] = utf8.encode(
       _pss10ScoresCsv(snapshot.events),
     );
+    files['tables/post_task_ratings.csv'] = utf8.encode(
+      _postTaskRatingsCsv(snapshot.events),
+    );
     files['tables/vas_f_responses.csv'] = utf8.encode(
       _vasFResponsesCsv(snapshot.events),
     );
@@ -389,8 +399,11 @@ final class StudyExportService implements StudyExporter {
     EventType.flankerCompleted ||
     EventType.cbiSSubmitted => 'tasks',
     EventType.labStarted ||
+    EventType.labProtocolUpgraded ||
     EventType.labQuestionnaireDraftSaved ||
     EventType.pss10Submitted ||
+    EventType.labFirstExperimentEnded ||
+    EventType.postTaskRatingSubmitted ||
     EventType.vasFSubmitted ||
     EventType.labExperimentStarted ||
     EventType.labExperimentEnded ||
@@ -598,7 +611,10 @@ final class StudyExportService implements StudyExporter {
 
   static const _labEventTypes = <EventType>{
     EventType.labStarted,
+    EventType.labProtocolUpgraded,
     EventType.pss10Submitted,
+    EventType.labFirstExperimentEnded,
+    EventType.postTaskRatingSubmitted,
     EventType.vasFSubmitted,
     EventType.labExperimentStarted,
     EventType.labExperimentEnded,
@@ -731,6 +747,52 @@ final class StudyExportService implements StudyExporter {
           40,
         ].map(_csv).join(','),
       );
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  static String _postTaskRatingsCsv(List<StudyEvent> events) {
+    final rows = <String>[
+      <String>[
+        ..._labHeader,
+        'task_context',
+        'instrument_version',
+        'item_number',
+        'item_label',
+        'item_text',
+        'response',
+        'response_anchor',
+        'scale_min',
+        'scale_max',
+      ].map(_csv).join(','),
+    ];
+    for (final event in events.where(
+      (event) => event.type == EventType.postTaskRatingSubmitted,
+    )) {
+      final responses = event.payload['responses'];
+      if (responses is! Map<Object?, Object?>) continue;
+      for (final item in PostTaskRatingInstrument.items) {
+        final value = responses[item.number.toString()];
+        if (value is! num ||
+            !PostTaskRatingInstrument.anchors.containsKey(value.toInt())) {
+          continue;
+        }
+        final response = value.toInt();
+        rows.add(
+          <Object?>[
+            ..._labBase(event),
+            event.payload['task_context'],
+            event.payload['instrument_version'],
+            item.number,
+            item.label,
+            item.prompt,
+            response,
+            PostTaskRatingInstrument.anchors[response],
+            0,
+            4,
+          ].map(_csv).join(','),
+        );
+      }
     }
     return '${rows.join('\n')}\n';
   }
@@ -1292,6 +1354,12 @@ final class StudyExportService implements StudyExporter {
         'integer points 0-100; anchors retained per item',
       ],
       <String>[
+        'tables/post_task_ratings.csv',
+        'response',
+        'Five raw 0-4 ratings after the first laboratory experiment; no composite score is calculated',
+        '0 Not at all; 1 Slightly; 2 Moderately; 3 Very; 4 Extremely',
+      ],
+      <String>[
         'tables/vas_f_scores.csv',
         'fatigue_score and energy_score',
         'VAS-F fatigue and energy arithmetic means by assessment phase',
@@ -1301,7 +1369,7 @@ final class StudyExportService implements StudyExporter {
         'tables/lab_timeline.csv',
         'event_type',
         'Ordered supervised laboratory milestones and assessments',
-        'labStarted, pss10Submitted, vasFSubmitted, labExperimentStarted, labExperimentEnded, labEnded',
+        'labStarted, pss10Submitted, labFirstExperimentEnded, postTaskRatingSubmitted, vasFSubmitted, labExperimentStarted, labExperimentEnded, labEnded',
       ],
     ];
     return '${rows.map((row) => row.map(_csv).join(',')).join('\n')}\n';

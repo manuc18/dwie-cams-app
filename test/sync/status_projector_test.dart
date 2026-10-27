@@ -138,6 +138,55 @@ void main() {
     ]);
   });
 
+  test('upgraded phone reports the new lab task without exporting ratings', () {
+    final enrollment = Enrollment(
+      participantId: activeEnrollment.participantId,
+      labDate: activeEnrollment.labDate,
+      protocolVersion: '1.4',
+      deploymentId: activeEnrollment.deploymentId,
+      enrolledAt: activeEnrollment.enrolledAt,
+    );
+    StudyEvent labEvent(EventType type, Map<String, Object?> payload) =>
+        StudyEvent.create(
+          id: type.name,
+          enrollment: enrollment,
+          type: type,
+          sourceTime: SourceTimestamp.parse('2026-12-08T11:00:00+05:30'),
+          appVersion: '1.3.13',
+          payload: payload,
+        );
+    Map<String, Object?> status(List<StudyEvent> events) => projectStatus(
+      RepositorySnapshot(
+        enrollment: enrollment,
+        protocol: const StudyProtocolConfig.phase1(),
+        events: events,
+      ),
+      DateTime(2026, 12, 8, 12),
+      const CollectionHealth(state: CollectionHealthState.collecting),
+      const {},
+      1,
+    ).toJson();
+    final legacy = status(const []);
+    expect(
+      tasks(legacy).where((row) => row['kind'] == 'post_task_rating'),
+      isEmpty,
+    );
+    final upgraded = status([
+      labEvent(EventType.labProtocolUpgraded, const {}),
+      labEvent(EventType.postTaskRatingSubmitted, const {
+        'responses': {'1': 4, '2': 3, '3': 2, '4': 1, '5': 0},
+      }),
+    ]);
+    expect(upgraded['protocol_version'], '1.5');
+    expect(
+      tasks(
+        upgraded,
+      ).singleWhere((row) => row['kind'] == 'post_task_rating')['state'],
+      'completed',
+    );
+    expect(upgraded.toString(), isNot(contains('responses')));
+  });
+
   test('local window boundaries yield not yet due, due, then missed', () {
     for (final (time, state) in [
       (DateTime(2026, 12, 1, 6, 59), 'not_yet_due'),

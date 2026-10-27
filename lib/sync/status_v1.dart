@@ -9,6 +9,7 @@ enum StatusTaskKind {
   flanker,
   cbiS,
   pss10Pre,
+  postTaskRating,
   vasFPre,
   vasFPost,
   labSession,
@@ -35,6 +36,7 @@ final class StatusTask {
     'kind': switch (kind) {
       StatusTaskKind.cbiS => 'cbi_s',
       StatusTaskKind.pss10Pre => 'pss10_pre',
+      StatusTaskKind.postTaskRating => 'post_task_rating',
       StatusTaskKind.vasFPre => 'vas_f_pre',
       StatusTaskKind.vasFPost => 'vas_f_post',
       StatusTaskKind.labSession => 'lab_session',

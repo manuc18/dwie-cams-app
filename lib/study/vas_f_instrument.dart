@@ -135,6 +135,9 @@ final class VasFResponse {
     required LabAssessmentPhase phase,
     required Map<int, num> responses,
   }) {
+    if (phase == LabAssessmentPhase.postFirstExperiment) {
+      throw ArgumentError.value(phase, 'phase');
+    }
     final expected = VasFInstrument.items.map((item) => item.number).toSet();
     if (responses.keys.toSet().difference(expected).isNotEmpty ||
         expected.difference(responses.keys.toSet()).isNotEmpty ||

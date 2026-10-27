@@ -1,10 +1,12 @@
 import 'study_models.dart';
 
-enum LabAssessmentPhase { preExperiment, postExperiment }
+enum LabAssessmentPhase { preExperiment, postFirstExperiment, postExperiment }
 
 enum LabWorkflowStage {
   locked,
   prePss10,
+  firstExperiment,
+  postTaskRating,
   preVasF,
   experiment,
   postVasF,
@@ -17,6 +19,7 @@ final class LabAssessmentState {
   factory LabAssessmentState.fromEvents(
     Iterable<StudyEvent> events, {
     required String labSessionId,
+    required bool hasFirstExperiment,
   }) {
     final types = events.map((event) => event.type).toSet();
     final stage = types.contains(EventType.labEnded)
@@ -31,6 +34,14 @@ final class LabAssessmentState {
                         LabAssessmentPhase.preExperiment.name,
               )
         ? LabWorkflowStage.experiment
+        : hasFirstExperiment &&
+              types.contains(EventType.postTaskRatingSubmitted)
+        ? LabWorkflowStage.preVasF
+        : hasFirstExperiment &&
+              types.contains(EventType.labFirstExperimentEnded)
+        ? LabWorkflowStage.postTaskRating
+        : hasFirstExperiment && types.contains(EventType.pss10Submitted)
+        ? LabWorkflowStage.firstExperiment
         : types.contains(EventType.pss10Submitted)
         ? LabWorkflowStage.preVasF
         : types.contains(EventType.labStarted)

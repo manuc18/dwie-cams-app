@@ -7,6 +7,7 @@ import 'package:dwie_cams_app/storage/study_repository.dart';
 import 'package:dwie_cams_app/study/cbi_s_instrument.dart';
 import 'package:dwie_cams_app/study/ema_instrument.dart';
 import 'package:dwie_cams_app/study/lab_assessment.dart';
+import 'package:dwie_cams_app/study/post_task_rating_instrument.dart';
 import 'package:dwie_cams_app/study/pss10_instrument.dart';
 import 'package:dwie_cams_app/study/study_models.dart';
 import 'package:dwie_cams_app/study/task_schedule.dart';
@@ -148,6 +149,12 @@ void main() {
       await controller.submitLabPss10(
         Pss10Response(<int, int>{
           for (final item in Pss10Instrument.items) item.number: 2,
+        }),
+      );
+      await controller.endFirstLabExperiment();
+      await controller.submitLabPostTaskRating(
+        PostTaskRatingResponse(<int, int>{
+          for (var item = 1; item <= 5; item++) item: 2,
         }),
       );
       await controller.submitLabVasF(
