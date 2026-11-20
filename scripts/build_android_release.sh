@@ -9,6 +9,7 @@ flutter_bin="${DWIE_FLUTTER_BIN:-flutter}"
 dart_bin="${DWIE_DART_BIN:-dart}"
 sync_mode="${DWIE_SYNC_MODE:-}"
 sync_endpoint="${DWIE_SYNC_ENDPOINT:-}"
+task_results_pilot="${DWIE_TASK_RESULTS_PILOT:-false}"
 
 if [[ "$sync_mode" != 'status-only' ]]; then
   echo "DWIE_SYNC_MODE must be status-only for a signed release." >&2
@@ -23,6 +24,11 @@ if [[ ! -f android/key.properties ]]; then
   echo "Missing android/key.properties. See docs/firebase-app-distribution.md." >&2
   exit 2
 fi
+if [[ "$task_results_pilot" != true && "$task_results_pilot" != false ]]; then
+  echo "DWIE_TASK_RESULTS_PILOT must be true or false." >&2
+  exit 2
+fi
+export DWIE_TASK_RESULTS_PILOT="$task_results_pilot"
 
 "$flutter_bin" pub get
 "$dart_bin" format --output=none --set-exit-if-changed lib test integration_test tool
@@ -37,7 +43,8 @@ python3 tool/verify_android_release.py snapshot --output "$source_snapshot" \
   --sync-mode "$sync_mode" --sync-endpoint "$sync_endpoint"
 "$flutter_bin" build apk --release --no-pub \
   "--dart-define=DWIE_SYNC_MODE=$sync_mode" \
-  "--dart-define=DWIE_SYNC_ENDPOINT=$sync_endpoint"
+  "--dart-define=DWIE_SYNC_ENDPOINT=$sync_endpoint" \
+  "--dart-define=DWIE_TASK_RESULTS_PILOT=$task_results_pilot"
 
 if [[ ! -f "$apk_path" ]]; then
   echo "Release build completed without producing $apk_path" >&2

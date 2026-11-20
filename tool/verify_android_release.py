@@ -20,7 +20,7 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def verify_sensing(apk):
+def verify_sensing(apk, task_results_pilot=False):
     with zipfile.ZipFile(apk) as archive:
         libraries = [n for n in archive.namelist() if re.fullmatch(r'lib/[^/]+/libapp\.so', n)]
         if not libraries:
@@ -32,6 +32,10 @@ def verify_sensing(apk):
             if any('sensing-features-v1'.encode(encoding) in data for encoding in ('utf-8', 'utf-16-le')):
                 raise ValueError(f'Forbidden sensing-features-v1 literal in {name}')
             if name in libraries:
+                pilot_marker = b'Server received all eligible task scores.'
+                has_pilot = pilot_marker in data or pilot_marker.decode().encode('utf-16-le') in data
+                if has_pilot != task_results_pilot:
+                    raise ValueError(f'Unexpected task score pilot mode in {name}')
                 for marker in MARKERS:
                     if not any(marker.encode(encoding) in data for encoding in ('utf-8', 'utf-16-le')):
                         raise ValueError(f'Missing {marker} in {name}')
@@ -126,6 +130,11 @@ def main():
     root = args.root.resolve()
     source = source_snapshot(root)
     config = {'DWIE_SYNC_MODE': args.sync_mode, 'DWIE_SYNC_ENDPOINT': args.sync_endpoint}
+    pilot = os.environ.get('DWIE_TASK_RESULTS_PILOT', 'false')
+    if pilot not in ('true', 'false'):
+        raise ValueError('DWIE_TASK_RESULTS_PILOT must be true or false')
+    if pilot == 'true':
+        config['DWIE_TASK_RESULTS_PILOT'] = pilot
     if args.action == 'snapshot':
         if not args.output:
             parser.error('snapshot requires --output')
@@ -138,7 +147,7 @@ def main():
     receipt = args.output or pathlib.Path(str(args.apk) + '.provenance.json')
     if not args.require_provenance:
         receipt.unlink(missing_ok=True)
-    verify_sensing(args.apk)
+    verify_sensing(args.apk, pilot == 'true')
     version = args.expected_version
     if not version:
         match = re.search(r'^version:\s*([^\s#]+)', (root / 'pubspec.yaml').read_text(), re.M)
