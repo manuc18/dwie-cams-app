@@ -15,6 +15,7 @@ import '../study/study_schedule.dart';
 import '../study/task_schedule.dart';
 import '../study/vas_f_instrument.dart';
 import '../sync/status_sync_coordinator.dart';
+import '../sync/task_result_sync.dart';
 import '../sync/final_archive_coordinator.dart';
 import '../sync/final_archive_outbox.dart';
 
@@ -48,6 +49,12 @@ final class AppController extends ChangeNotifier {
   Future<void>? _archiveQueue;
   SyncResult syncResult = SyncResult.notEnabled;
   Future<void>? _syncQueue;
+  static const taskResultsPilot = bool.fromEnvironment(
+    'DWIE_TASK_RESULTS_PILOT',
+  );
+  TaskResultSyncState taskResultSyncState = TaskResultSyncState.unavailable;
+  Future<void>? _taskResultSync;
+  bool _taskResultSyncRequested = false;
   bool _resetting = false;
   bool _shuttingDown = false;
   StreamSubscription<CollectionHealth>? _healthSubscription;
@@ -142,6 +149,12 @@ final class AppController extends ChangeNotifier {
   Future<void> initializeBackgroundServices() => _queueBackgroundWork(() async {
     _completionTimer ??= Timer.periodic(completionCheckInterval, (_) {
       unawaited(_completeStudyIfDue());
+      final sync = statusSync;
+      if (taskResultsPilot &&
+          sync != null &&
+          taskResultSyncState == TaskResultSyncState.waiting) {
+        _requestTaskResultSync(sync);
+      }
     });
     await _refreshPermissionsSafely();
     await retryCollection();
@@ -559,6 +572,7 @@ final class AppController extends ChangeNotifier {
     await _completionQueue;
     await _syncQueue;
     await _archiveQueue;
+    await _taskResultSync;
     try {
       await _runBusy(() async {
         final archive = finalArchive;
@@ -580,6 +594,7 @@ final class AppController extends ChangeNotifier {
         permissions = <PermissionKind, PermissionState>{};
         await statusSync?.pairingStore.clear();
         syncResult = SyncResult.notPaired;
+        taskResultSyncState = TaskResultSyncState.unavailable;
         lastArchivePath = archivePath;
         enrollment = null;
         finalArchiveState = finalArchive?.client == null
@@ -802,6 +817,7 @@ final class AppController extends ChangeNotifier {
     await _completionQueue;
     await _syncQueue;
     await _archiveQueue;
+    await _taskResultSync;
     await statusSync?.flushPending();
     await _sensingService.dispose();
     await _healthSubscription?.cancel();
@@ -820,6 +836,7 @@ final class AppController extends ChangeNotifier {
       try {
         await sync.refreshAndQueue();
         if (!_resetting && !_shuttingDown) {
+          if (taskResultsPilot) _requestTaskResultSync(sync);
           syncResult = sync.client == null
               ? SyncResult.notEnabled
               : SyncResult.pending;
@@ -836,6 +853,39 @@ final class AppController extends ChangeNotifier {
       }
     });
     return _syncQueue!;
+  }
+
+  void _requestTaskResultSync(StatusSyncCoordinator sync) {
+    if (sync.client == null || _backgroundBlocked) return;
+    _taskResultSyncRequested = true;
+    _taskResultSync ??= _drainTaskResultSync(sync).whenComplete(() {
+      _taskResultSync = null;
+      if (_taskResultSyncRequested && !_backgroundBlocked) {
+        _requestTaskResultSync(sync);
+      }
+    });
+  }
+
+  Future<void> _drainTaskResultSync(StatusSyncCoordinator sync) async {
+    while (_taskResultSyncRequested && !_backgroundBlocked) {
+      _taskResultSyncRequested = false;
+      try {
+        final pairing = await sync.pairingStore.load();
+        if (pairing == null ||
+            pairing.endpoint != sync.client!.endpoint ||
+            pairing.deploymentId != enrollment?.deploymentId ||
+            _backgroundBlocked) {
+          return;
+        }
+        taskResultSyncState = await syncTaskResults(
+          repository: _repository,
+          pairing: pairing,
+        );
+      } on Object {
+        taskResultSyncState = TaskResultSyncState.waiting;
+      }
+      if (!_backgroundBlocked) notifyListeners();
+    }
   }
 
   /// Coalesce foreground requests; expensive export and bounded transfer run

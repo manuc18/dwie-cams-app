@@ -5,6 +5,7 @@ import '../../sensing/sensing_service.dart';
 import '../../study/study_models.dart';
 import '../../study/task_schedule.dart';
 import '../../sync/status_sync_coordinator.dart';
+import '../../sync/task_result_sync.dart';
 import '../../sync/final_archive_coordinator.dart';
 import '../setup/permission_setup_screen.dart';
 
@@ -121,6 +122,23 @@ final class StudyStatusScreen extends StatelessWidget {
             subtitle: Text(_syncBody(controller.syncResult)),
           ),
         ),
+        if (AppController.taskResultsPilot)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.insights_outlined),
+              title: const Text('Task score sync'),
+              subtitle: Text(switch (controller.taskResultSyncState) {
+                TaskResultSyncState.unavailable =>
+                  'Unavailable for this enrollment.',
+                TaskResultSyncState.noResults =>
+                  'Waiting for a saved task score.',
+                TaskResultSyncState.received =>
+                  'Server received all eligible task scores.',
+                TaskResultSyncState.waiting =>
+                  'Waiting to sync. Reopen the app when online.',
+              }),
+            ),
+          ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.upload_file_outlined),
