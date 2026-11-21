@@ -59,7 +59,12 @@ void main() {
       await controller.completeSetup();
 
       expect(degradedSensing.isStarted, isFalse);
-      expect(controller.collectionHealth.code, 'activity_permission_required');
+      expect(controller.setupComplete, isFalse);
+      for (final kind in PermissionKind.values) {
+        degradedSensing.permissions[kind] = PermissionState.allowed;
+      }
+      await controller.completeSetup();
+      expect(controller.setupComplete, isTrue);
 
       await controller.submitEma(_ema(EmaPeriod.morning));
       final interruptedAttempt = await controller.startAssessment(

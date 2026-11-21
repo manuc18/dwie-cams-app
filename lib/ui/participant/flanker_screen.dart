@@ -57,6 +57,7 @@ final class _FlankerScreenState extends State<FlankerScreen>
   bool _timeLimitReached = false;
   String? _pendingAbortReason;
   String? _practiceFeedback;
+  String? _failure;
 
   bool get _isPractice => _practiceIndex < widget.protocol.practiceTrials;
   int get _nowMonotonicMs =>
@@ -81,11 +82,16 @@ final class _FlankerScreenState extends State<FlankerScreen>
       _starting = true;
     });
     if (widget.lockOrientation) {
-      await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      _orientationLocked = true;
+      try {
+        await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]).timeout(const Duration(seconds: 4));
+        _orientationLocked = true;
+      } on Exception {
+        _orientationLocked = true;
+        await _restore();
+      }
     }
     if (_disposed || _pendingAbortReason != null) {
       await _restore();
@@ -104,12 +110,23 @@ final class _FlankerScreenState extends State<FlankerScreen>
       return;
     }
     setState(() => _starting = true);
-    _attempt = widget.previewMode
-        ? 'preview'
-        : await widget.controller.startAssessment(
-            TaskKind.flanker,
-            EmaPeriod.evening,
-          );
+    try {
+      _attempt = widget.previewMode
+          ? 'preview'
+          : await widget.controller.startAssessment(
+              TaskKind.flanker,
+              EmaPeriod.evening,
+            );
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _starting = false;
+          _failure = 'Flanker could not start. Return to Today and try again.';
+        });
+      }
+      await _restore();
+      return;
+    }
     if (_disposed || _pendingAbortReason != null) {
       await _abort(_pendingAbortReason ?? 'screen_closed');
       return;
@@ -253,10 +270,29 @@ final class _FlankerScreenState extends State<FlankerScreen>
   }
 
   Future<void> _complete() async {
-    if (_finished || _attempt == null) return;
-    _finished = true;
+    if (_finished || _attempt == null || !mounted) return;
+    setState(() => _finished = true);
     _timer?.cancel();
     _scoredTimer?.cancel();
+    try {
+      await _saveResult();
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _failure =
+              'Flanker could not save this attempt. Return to Today and check the task status.';
+        });
+      }
+      await _restore();
+      return;
+    }
+    await _restore();
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _saveResult() async {
     final elapsed = Duration(
       milliseconds:
           _nowMonotonicMs - (_scoredStartMonotonicMs ?? _nowMonotonicMs),
@@ -291,34 +327,46 @@ final class _FlankerScreenState extends State<FlankerScreen>
         },
       );
     }
-    await _restore();
-    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _abort([String reason = 'app_interrupted']) async {
-    _pendingAbortReason ??= reason;
     if (_finished) return;
+    _pendingAbortReason ??= reason;
     _timer?.cancel();
     _scoredTimer?.cancel();
+    if (mounted && !_disposed) setState(() {});
     if (_attempt == null) {
       await _restore();
       return;
     }
     _finished = true;
-    if (!widget.previewMode) {
-      await widget.controller.abortAssessment(
-        TaskKind.flanker,
-        EmaPeriod.evening,
-        attemptId: _attempt!,
-        reason: _pendingAbortReason!,
-      );
+    try {
+      if (!widget.previewMode) {
+        await widget.controller.abortAssessment(
+          TaskKind.flanker,
+          EmaPeriod.evening,
+          attemptId: _attempt!,
+          reason: _pendingAbortReason!,
+        );
+      }
+    } on Object {
+      // The study engine recovers a started attempt without a terminal event.
+    } finally {
+      await _restore();
     }
-    await _restore();
   }
 
-  Future<void> _restore() => _orientationLocked
-      ? SystemChrome.setPreferredOrientations(DeviceOrientation.values)
-      : Future<void>.value();
+  Future<void> _restore() async {
+    if (!_orientationLocked) return;
+    _orientationLocked = false;
+    try {
+      await SystemChrome.setPreferredOrientations(
+        DeviceOrientation.values,
+      ).timeout(const Duration(seconds: 4));
+    } on Exception {
+      // Orientation is best effort and must not block navigation.
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -343,6 +391,21 @@ final class _FlankerScreenState extends State<FlankerScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_pendingAbortReason != null || _failure != null) {
+      return _transition(
+        context,
+        title: _failure == null
+            ? 'Flanker interrupted'
+            : 'Flanker needs attention',
+        message: _failure ?? 'Return to Today to start a fresh attempt.',
+        buttonLabel: 'Return to Today',
+        buttonKey: const Key('flanker-return'),
+        onPressed: () => Navigator.of(context).maybePop(),
+      );
+    }
+    if (_finished) {
+      return const Scaffold(body: Center(child: Text('Saving Flanker…')));
+    }
     if (!_started) {
       return Scaffold(
         body: SafeArea(

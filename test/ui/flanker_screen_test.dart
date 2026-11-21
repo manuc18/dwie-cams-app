@@ -205,6 +205,54 @@ void main() {
     expect(find.byKey(const Key('flanker-centre-arrow')), findsOneWidget);
   });
 
+  testWidgets('a backgrounded attempt offers a way back to Today', (
+    tester,
+  ) async {
+    final fixture = await _readyEveningController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => FlankerScreen(
+                    controller: fixture.controller,
+                    seed: 42,
+                    protocol: _protocol(),
+                    lockOrientation: false,
+                  ),
+                ),
+              ),
+              child: const Text('Today'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('flanker-start-practice')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('flanker-begin-practice')));
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Flanker interrupted'), findsOneWidget);
+    expect(
+      await fixture.repository.events(type: EventType.taskAborted),
+      hasLength(1),
+    );
+    expect(
+      await fixture.repository.events(type: EventType.flankerCompleted),
+      isEmpty,
+    );
+    await tester.tap(find.byKey(const Key('flanker-return')));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+  });
+
   testWidgets('shows practice progress as responses advance', (tester) async {
     final fixture = await _readyEveningController();
     await tester.pumpWidget(

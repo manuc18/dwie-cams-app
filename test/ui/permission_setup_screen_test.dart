@@ -43,7 +43,7 @@ void main() {
     await controller.initialize();
   }
 
-  testWidgets('shows degraded permission states without blocking study', (
+  testWidgets('shows degraded permission states and disables Continue', (
     WidgetTester tester,
   ) async {
     await createFixture();
@@ -53,7 +53,10 @@ void main() {
 
       expect(find.text('Set up study access'), findsOneWidget);
       expect(find.text('Allowed'), findsOneWidget);
-      expect(find.textContaining('coverage gap'), findsOneWidget);
+      expect(
+        find.textContaining('Allow all four study permissions'),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.byKey(const Key('permission-usageAccess')),
         200,
@@ -62,10 +65,10 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -500));
       await tester.pumpAndSettle();
       expect(find.text('Unavailable'), findsOneWidget);
-      expect(
-        find.widgetWithText(FilledButton, 'Continue with available collection'),
-        findsOneWidget,
+      final button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Continue'),
       );
+      expect(button.onPressed, isNull);
     } finally {
       controller.dispose();
     }
@@ -144,7 +147,7 @@ void main() {
     },
   );
 
-  testWidgets('continues to participant mode while required sensing waits', (
+  testWidgets('continues only after all four permissions are allowed', (
     WidgetTester tester,
   ) async {
     await createFixture();
@@ -152,18 +155,24 @@ void main() {
       await tester.pumpWidget(DwieApp(controller: controller));
       await tester.pumpAndSettle();
 
+      await controller.completeSetup();
+      expect(controller.setupComplete, isFalse);
+      expect(await repository.events(type: EventType.setupCompleted), isEmpty);
+      for (final kind in PermissionKind.values) {
+        sensing.permissions[kind] = PermissionState.allowed;
+      }
+      await controller.refreshPermissions();
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.widgetWithText(FilledButton, 'Continue with available collection'),
+        find.widgetWithText(FilledButton, 'Continue'),
         300,
       );
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Continue with available collection'),
-      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
       await tester.pumpAndSettle();
 
       expect(find.text('Today'), findsWidgets);
       expect(controller.setupComplete, isTrue);
-      expect(sensing.isStarted, isFalse);
+      expect(sensing.isStarted, isTrue);
     } finally {
       controller.dispose();
     }

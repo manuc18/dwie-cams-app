@@ -87,6 +87,9 @@ final class AppController extends ChangeNotifier {
   StudyProtocolConfig protocol = const StudyProtocolConfig.phase1();
   StudyEngine? engine;
   bool setupComplete = false;
+  bool get canCompleteSetup => PermissionKind.values.every(
+    (kind) => permissions[kind] == PermissionState.allowed,
+  );
   Map<PermissionKind, PermissionState> permissions =
       <PermissionKind, PermissionState>{};
   CollectionHealth collectionHealth = const CollectionHealth(
@@ -329,6 +332,7 @@ final class AppController extends ChangeNotifier {
     }
     await _runBusy(() async {
       await _refreshPermissionsSafely();
+      if (!canCompleteSetup) return;
       await _repository.append(
         StudyEvent.create(
           id: _newId(),

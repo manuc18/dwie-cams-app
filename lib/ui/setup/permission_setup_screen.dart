@@ -50,8 +50,8 @@ final class _PermissionSetupScreenState extends State<PermissionSetupScreen>
           ),
           const SizedBox(height: 8),
           const Text(
-            'Each access supports one part of the study. If something is unavailable, '
-            'the app records a coverage gap and continues with everything else.',
+            'Allow all four study permissions to finish setup. '
+            'If Android cannot check a permission, recheck access or ask your researcher for help.',
           ),
           const SizedBox(height: 20),
           for (final kind in PermissionKind.values)
@@ -63,8 +63,14 @@ final class _PermissionSetupScreenState extends State<PermissionSetupScreen>
             ),
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: controller.isBusy ? null : controller.completeSetup,
-            child: const Text('Continue with available collection'),
+            onPressed: controller.isBusy || !controller.canCompleteSetup
+                ? null
+                : controller.completeSetup,
+            child: const Text('Continue'),
+          ),
+          TextButton(
+            onPressed: controller.isBusy ? null : controller.onAppResumed,
+            child: const Text('Recheck permissions'),
           ),
         ],
       ),
